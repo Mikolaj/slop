@@ -8591,6 +8591,29 @@
    "bug_absent": "Please report"
   },
   {
+   "id": "NCG-scale-05",
+   "program": "NCG-scale/report.py",
+   "name": "a label saving a fixed number of assembly lines at every N was flagged, its ratio rising toward 1 at every doubling, though its excess over the base did not grow",
+   "family": "other:proxy-for-property",
+   "fix_rev": "self",
+   "trigger": "a label whose stale rows at -O0 equal the base's but for 170 assembly lines fewer at N = 50, 100, 200 and 400",
+   "ok": "0 flagged",
+   "bug": "1 flagged, x3's stale O0 asm row, its ratio 0.869 0.933 0.966 0.983",
+   "proved": "ran",
+   "harm": "fired",
+   "discovery": "in-use",
+   "notes": "2026-11-26, GHC's NCG series' full rebuild: report.py flagged the stale and staleh probes' assembly at -O0 at series commit 26 and at the tip against master, both emitting 170 and 84 lines fewer than the base at every N from 100 (dist-ghcho finding 1998); the rule was written for an excess over the base that grows faster than the base.",
+   "plant_cmd": "printf 'x2 stale O0 50 1000000 2000000 1299 1\\nx2 stale O0 100 2000000 4000000 2549 1\\nx2 stale O0 200 4000000 8000000 5049 1\\nx2 stale O0 400 8000000 16000000 10049 1\\nscale DONE 12:00:00\\n' > a && printf 'x3 stale O0 50 1000000 2000000 1129 1\\nx3 stale O0 100 2000000 4000000 2379 1\\nx3 stale O0 200 4000000 8000000 4879 1\\nx3 stale O0 400 8000000 16000000 9879 1\\nscale DONE 12:00:00\\n' > b",
+   "invoke": [
+    "{tmp}/a",
+    "{tmp}/b"
+   ],
+   "expect_exit": 0,
+   "expect_text": "0 flagged; N = 50 100 200 400; base x2",
+   "bug_exit": 0,
+   "bug_text": "1 flagged; N = 50 100 200 400; base x2"
+  },
+  {
    "id": "NCG-battery-01",
    "program": "NCG-battery/battery.py",
    "name": "a nofib part failed on any exit but 0, and nofib-run exits 1 on every run over the real/eff programs GHC rejects, so a whole battery could only end in exit 2 and a program failing elsewhere read the same",

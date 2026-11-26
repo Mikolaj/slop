@@ -6,20 +6,24 @@ ascending.
 Usage: python3 tools/NCG-scale/report.py OUT...
        python3 tools/NCG-scale/report.py --self-test
 
-A row is flagged where the ratio rises at every doubling of N and by 2% or more
-from the smallest N to the largest: the label's excess over the base then grows
-faster than the base. An instr row is marked "(collections)" where a line of
-its label or the base's, the eighth field being the compile's collections,
-collected more than once: its instructions then include the collector's work.
-A failed compile, run.sh's FAILED line, is printed after the rows, and its label
-counts as named there; where a label has rows of a shape and level but the base
-has fewer than two of its N, as where the base failed, a "no ratio" line says at
-which N each has rows. "base^" is the base's own growth exponent over the last
-doubling, so that the base's own super-linear shapes are told apart: on chain,
-assembly grows about as N^1.9 and allocation as N^2.4. The self-test replays
-the first scaling run's figures, in which mw's code on chain grew faster than
-the base's (1.34 to 3.00) and lf8's compile cost on loops did (1.012 to 1.183),
-while lf8's on chain did not (1.021 to 1.007)."""
+A row is flagged where the ratio rises at every doubling of N and by 2% or
+more from the smallest N to the largest, and the label's excess over the base,
+negative where the label saves, rises at every doubling too: the label then
+grows faster than the base. A saving that stays fixed or grows raises the ratio
+toward 1 where the base grows faster, and is not flagged. An instr row is marked
+"(collections)" where a line of its label or the base's, the eighth field being
+the compile's collections, collected more than once: its instructions then
+include the collector's work. A failed compile, run.sh's FAILED line, is printed
+after the rows, and its label counts as named there; where a label has rows of
+a shape and level but the base has fewer than two of its N, as where the base
+failed, a "no ratio" line says at which N each has rows. "base^" is the base's
+own growth exponent over the last doubling, so that the base's own super-linear
+shapes are told apart: on chain, assembly grows about as N^1.9 and allocation as
+N^2.4. The self-test replays the first scaling run's figures, in which mw's code
+on chain grew faster than the base's (1.34 to 3.00) and lf8's compile cost on
+loops did (1.012 to 1.183), while lf8's on chain did not (1.021 to 1.007), and
+a label emitting a fixed number of assembly lines fewer than the base, which is
+not flagged."""
 import math
 import subprocess
 import sys
@@ -73,7 +77,10 @@ def report(lines):
                 b1 = rows[(base, shape, lev, ns[-2])][m]
                 b2 = rows[(base, shape, lev, ns[-1])][m]
                 exp = math.log(b2 / b1) / math.log(ns[-1] / ns[-2])
-                flag = all(y > x for x, y in zip(r, r[1:])) and r[-1] >= r[0] * 1.02
+                ex = [rows[(lab, shape, lev, n)][m] - rows[(base, shape, lev, n)][m]
+                      for n in ns]
+                flag = (all(y > x for x, y in zip(r, r[1:])) and r[-1] >= r[0] * 1.02
+                        and all(y > x for x, y in zip(ex, ex[1:])))
                 if flag:
                     flagged.add((lab, shape, lev, name))
                 coll = name == 'instr' and any(
@@ -143,6 +150,12 @@ def self_test():
     _, flagged = report(same + noisy)
     if flagged:
         bad.append(f'a ratio not rising at every doubling flagged {sorted(flagged)}')
+    # A fixed saving: 170 assembly lines fewer at every N, the ratio rising
+    # toward 1 (0.949 to 0.993 on loops) while the excess stays -170.
+    saving = [' '.join(['fs'] + f[1:6] + [str(int(f[6]) - 170)]) for f in loops]
+    _, flagged = report(same + saving)
+    if flagged:
+        bad.append(f'a fixed saving flagged {sorted(flagged)}')
     # The eighth field: one collection everywhere but x2 loops at N = 400.
     gl = [x + (' 3' if x.startswith('x2 loops O1 400') else ' 1') for x in same]
     out, _ = report(gl + ['x3' + x[2:] for x in gl])
