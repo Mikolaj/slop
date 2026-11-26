@@ -3182,9 +3182,19 @@ MUTANTS = [
      "    pat = re.compile(rf'c([^-]+)-{o1}{re.escape(label)}')\n",
      "    pat = re.compile(rf'c(.+)-{o1}{re.escape(label)}')\n", ST),
     ('NCG-battery runreport groups not reported', 'NCG-battery/runreport.py',
-     "lambda: a2t(outdir, a, b, 'groups'),\n", '\n', ST),
+     "lambda: a2t(outdir, a, b, 'groups', noise),\n", '\n', ST),
     ("NCG-battery runreport groups read from the sample's counts", 'NCG-battery/runreport.py',
      "    pre = f'a2t-{variant}-' if variant else 'a2t-'\n", "    pre = 'a2t-'\n", ST),
+    # A nofib or A2T row within its recorded noise tagged (Mikolaj's ruling
+    # 571, part 2).
+    ('NCG-battery runreport noise unmarked', 'NCG-battery/runreport.py',
+     "    return [(k + WITHIN if x and k in noise and abs(y / x - 1) <= noise[k] else k, x, y)\n",
+     '    return [(k, x, y)\n', ST),
+    # Each of m4t's repeats measured against its own label's full count
+    # (Mikolaj's ruling 571, part 2).
+    ("NCG-battery noisepin repeats against p106's full count", 'NCG-battery/noisepin.py',
+     "            full = a2tcmp.load(os.path.join(outdir, f'a2t-full-{label}.tsv'), col)\n",
+     "            full = a2tcmp.load(os.path.join(outdir, 'a2t-full-p106.tsv'), col)\n", ST),
     ('NCG-battery a2tcmp allocation read as instructions', 'NCG-battery/a2tcmp.py',
      "                v = f[column] if column < len(f) else '-'\n",
      '                v = f[1]\n', ST),

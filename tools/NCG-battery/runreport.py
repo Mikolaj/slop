@@ -39,9 +39,16 @@ reported `pass` only where every seed battery.py's setting 16 runs has a line
 and every line is ok or known, run.py's word for a seed whose only failures
 are panics of the upstream issues it knows, these listed by issue beside it,
 and `FAIL` otherwise, naming the failing seeds and those not run.
-A section whose tables are missing says so and the others go on. The work
-directory is battery.py's, dist-ghcho by default. Exits 0 when the report
-was written.
+nofib runs each program once a label and A2T counts each cell once, so a
+row of theirs whose move lies within the noise recorded for that row, in
+pins/noise.tsv beside this script (noisepin.py's, which says from what),
+is tagged `(within noise)`, its figures as they are: as a package row's
+`overlap`, its move is no evidence of the code. A row the table lacks is
+not tagged, and a listing's count of rows moving by its bar is followed by
+how many of them are within noise where any is; a report made without the
+table says so in its second line. A section whose tables are missing says
+so and the others go on. The work directory is battery.py's, dist-ghcho by
+default. Exits 0 when the report was written.
 
 --check tests for each LABEL, or for each label with a LABEL.done in
 WORK/battery/rebuild where none is given, whether every record the report's
@@ -77,6 +84,8 @@ NOFIB = {'instr': 0.002, 'alloc': 0.002, 'calloc': 0.002, 'size': 0.002, 'cinstr
 PKG = {'containers': 0.001, 'megaparsec': 0.001, 'vector': 0.0005}
 A2T, COMP_ALLOC, COMP_INSTR = 0.002, 0.001, 0.01
 SCALE = os.path.join(os.path.dirname(HERE), 'NCG-scale', 'report.py')
+NOISE = os.path.join(HERE, 'pins', 'noise.tsv')
+WITHIN = ' (within noise)'
 # compile-cost.py compare's line of a label: instructions, their change,
 # bytes allocated, their change
 CELL = re.compile(r'^\s+(\S+)\s+([\d,]+)\s+([+-][\d.]+)%\s+([\d,]+) B\s+([+-][\d.]+)%')
@@ -91,8 +100,32 @@ def moved(rs, bar):
 def listing(title, rs, bar):
     m = moved(rs, bar)
     up = sum(r[0] > 0 for r in m)
-    return ([f'{title} by {bar:.2%}: {up} up, {len(m) - up} down']
+    q = [r for r in m if r[1].endswith(WITHIN)]
+    qup = sum(r[0] > 0 for r in q)
+    return ([f'{title} by {bar:.2%}: {up} up, {len(m) - up} down'
+             + (f'; within noise {qup} up, {len(q) - qup} down' if q else '')]
             + [f'  {r * 100:+.3f}%  {k}  {x:.0f} {y:.0f}' for r, k, x, y in m])
+
+
+def load_noise(path):
+    """noisepin.py's table, {(section, statistic): {row: noise}}, or {} where
+    path is absent."""
+    out = {}
+    if not os.path.exists(path):
+        return out
+    with open(path) as fh:
+        for line in fh:
+            f = line.rstrip('\n').split('\t')
+            if len(f) == 5 and not line.startswith('#'):
+                out.setdefault((f[0], f[1]), {})[f[2]] = float(f[3])
+    return out
+
+
+def marked(rs, noise):
+    """rs, (name, a, b) each, the name of a row whose move lies within its
+    noise in noise, {name: noise}, tagged WITHIN."""
+    return [(k + WITHIN if x and k in noise and abs(y / x - 1) <= noise[k] else k, x, y)
+            for k, x, y in rs]
 
 
 def nofib_runs(label, tree=None):
@@ -126,7 +159,8 @@ def nofib_names(work, outdir=None):
             + listed(os.path.join(n, 'nofib', '_make')))
 
 
-def nofib(work, a, b, outdir=None):
+def nofib(work, a, b, outdir=None, noise=None):
+    noise = load_noise(NOISE) if noise is None else noise
     n = os.path.join(work, 'nofib-r')
     names = nofib_names(work, outdir)
     out = []
@@ -144,6 +178,7 @@ def nofib(work, a, b, outdir=None):
             if key in NOFIB:
                 rs = [(t, fa[t][key], fb[t][key]) for t in sorted(set(fa) & set(fb))
                       if fa[t].get(key) and fb[t].get(key)]
+                rs = marked(rs, noise.get((f'nofib {lev}', key), {}))
                 out += ['  ' + x for x in listing(name, rs, NOFIB[key])]
     return out
 
@@ -198,8 +233,9 @@ def packages(work, a, b):
     return out
 
 
-def a2t(outdir, a, b, variant=''):
+def a2t(outdir, a, b, variant='', noise=None):
     """The sample's counts, or with variant groups those of part a2t-groups."""
+    noise = load_noise(NOISE) if noise is None else noise
     out = [f'A2T {variant}'.rstrip()]
     pre = f'a2t-{variant}-' if variant else 'a2t-'
     try:
@@ -208,8 +244,10 @@ def a2t(outdir, a, b, variant=''):
     except OSError as e:
         return out + [f'  not compared: {e}']
     out.append(a2tcmp.compare(a, b, ca, cb, 0))
-    for title, x, y in (('instructions a call', ca, cb), ('bytes allocated a call', aa, ab)):
+    for title, key, x, y in (('instructions a call', 'instr', ca, cb),
+                             ('bytes allocated a call', 'alloc', aa, ab)):
         rs = [(c, x[c], y[c]) for c in sorted(x) if x[c] and y.get(c)]
+        rs = marked(rs, noise.get((out[0], key), {}))
         out += ['  ' + line for line in listing(title, rs, A2T)]
     return out
 
@@ -335,11 +373,15 @@ def builds(outdir, a, b):
     return ['builds'] + ['  ' + x for x in bstats.compare(ta, tb, a, b)]
 
 
-def report(work, a, b, path, outdir=None):
+def report(work, a, b, path, outdir=None, pin=NOISE):
     outdir = outdir or os.path.join(work, 'battery')
     lines = [f'{b} against {a}, work directory {work}', '']
-    for sec in (lambda: nofib(work, a, b, outdir), lambda: packages(work, a, b),
-                lambda: a2t(outdir, a, b), lambda: a2t(outdir, a, b, 'groups'),
+    noise = load_noise(pin)
+    if not noise:
+        lines[1:1] = [f'no noise table {pin}: no row marked within noise']
+    for sec in (lambda: nofib(work, a, b, outdir, noise), lambda: packages(work, a, b),
+                lambda: a2t(outdir, a, b, noise=noise),
+                lambda: a2t(outdir, a, b, 'groups', noise),
                 lambda: comp(outdir, a, b),
                 lambda: perf(work, outdir, a, b), lambda: scale(outdir, a, b),
                 lambda: tix(outdir, a, b), lambda: tix(outdir, a, b, 'utf8 Text scan', 'utf8'),
@@ -462,10 +504,26 @@ def self_test():
             pkgcmp.write_csv(f'{w}/vpapi/cres/{run}/p-1.csv', [('All.s', 100, 1010), ('All.q', 50, 500)])
         pkgcmp.write_csv(f'{w}/vpapi/res-cT-o1-Q-1.csv', [('All.v', 101, 2000)])
         n9 = len(want)
-        path = report(w, 'A', 'B', f'{w}/r.txt')
+        # The noise: program instructions, the sample's c and the groups'
+        # summed:c within theirs, object size and the sample's d past theirs,
+        # d's in the groups' section; compiler instructions and the bytes
+        # a call lacking.
+        with open(f'{w}/noise.tsv', 'w') as fh:
+            fh.write('# planted\n' + ''.join(
+                f'{s}\t{k}\t{r}\t{x}\tfr00-fr01\n'
+                for s, k, r, x in (('nofib -O2', 'instr', 'spectral/x', 0.015),
+                                   ('nofib -O2', 'size', 'spectral/x', 0.005),
+                                   ('A2T', 'instr', 'c', 0.015), ('A2T', 'instr', 'd', 0.005),
+                                   ('A2T groups', 'instr', 'summed:c', 0.015),
+                                   ('A2T groups', 'instr', 'd', 0.5))))
+        path = report(w, 'A', 'B', f'{w}/r.txt', pin=f'{w}/noise.tsv')
         text = open(path).read()
         text += '\n'.join([''] + fuzz(o, 'S', 'F') + fuzz(o, 'A', 'C'))
-        qt = '\n'.join(nofib(w, 'A', 'Q', o)[:3] + packages(w, 'A', 'Q') + [''])
+        qt = '\n'.join(nofib(w, 'A', 'Q', o, {})[:3] + packages(w, 'A', 'Q') + [''])
+        bare = open(report(w, 'A', 'B', f'{w}/r0.txt', pin=f'{w}/none.tsv')).read()
+        if not bare.startswith(f'B against A, work directory {w}\nno noise table {w}/none.tsv:'
+                               ' no row marked within noise\n') or WITHIN in bare:
+            bad.append(f'the report without a noise table: {bare[:200]!r}')
         for piece in ('nofib -O2\ncA-A to cT-Q: benchmarks run by both 1 (only cA-A: 0, only cT-Q: 0)\n',
                       'containers -O2\ncT-Q against cA-A: 2 benchmarks',
                       '+1.000%  p/All.s (stable)  1000 1010\n  allocation by 0.10%: 0 up, 0 down\n'
@@ -483,9 +541,10 @@ def self_test():
                 got = None if str(e) == 'runs of Q on trees T, U' else e
             if got != want_name:
                 bad.append(f'run_name({names}, Q, {o1!r}): {got!r}, not {want_name!r}')
-        for piece in ('  program instructions by 0.20%: 1 up, 0 down\n    +1.000%  spectral/x  1000 1010',
+        for piece in ('  program instructions by 0.20%: 1 up, 0 down; within noise 1 up, 0 down\n'
+                      '    +1.000%  spectral/x (within noise)  1000 1010',
                       '  compiler instructions by 1.00%: 1 up, 0 down\n    +2.010%  spectral/x  4000 4080',
-                      '  object size by 0.20%: 1 up, 0 down',
+                      '  object size by 0.20%: 1 up, 0 down\n    +1.000%  spectral/x  200 202\n',
                       'containers -O2\ncB-B against cA-A: 2 benchmarks, 2 in both, 2 stable in both;'
                       ' geometric mean of the medians over the 2 in both +0.499%; 1 rise, 0 fall;'
                       ' geometric mean over the stable +0.499%\n',
@@ -493,11 +552,11 @@ def self_test():
                       'vector -O1\n',
                       '  allocation by 0.05%: 1 up, 0 down\n    +1.000%  All.v  100 101',
                       '  bytes allocated a call by 0.20%: 1 up, 0 down\n    +2.010%  c  50 51',
-                      '  instructions a call by 0.20%: 1 up, 1 down\n    +1.000%  c  100 101\n'
-                      '    -1.000%  d  100 99',
+                      '  instructions a call by 0.20%: 1 up, 1 down; within noise 1 up, 0 down\n'
+                      '    +1.000%  c (within noise)  100 101\n    -1.000%  d  100 99\n',
                       'A2T groups\nA to B: cells counted in both 1 of 1\n  worse by 0.2%: 1, by 1%: 1\n'
-                      '  better by 0.2%: 0\n  instructions a call by 0.20%: 1 up, 0 down\n'
-                      '    +1.000%  summed:c  200 202\n',
+                      '  better by 0.2%: 0\n  instructions a call by 0.20%: 1 up, 0 down;'
+                      ' within noise 1 up, 0 down\n    +1.000%  summed:c (within noise)  200 202\n',
                       'megaparsec -O2\n  not compared:',
                       '  27799 -O2: inner fused -> split',
                       '  alloc by 0.1%: 1 up, 0 down\n      +1.000%  M.o  1000 1010',
