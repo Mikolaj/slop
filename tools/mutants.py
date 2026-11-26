@@ -3195,6 +3195,14 @@ MUTANTS = [
     ("NCG-battery noisepin repeats against p106's full count", 'NCG-battery/noisepin.py',
      "            full = a2tcmp.load(os.path.join(outdir, f'a2t-full-{label}.tsv'), col)\n",
      "            full = a2tcmp.load(os.path.join(outdir, 'a2t-full-p106.tsv'), col)\n", ST),
+    # A summary line's count of the rows within their recorded noise
+    # (Mikolaj's word to the session, 2026-11-26).
+    ('NCG-battery nbcmp within-noise count dropped', 'NCG-battery/nbcmp.py',
+     "                   + (f'; within noise {qup} up, {len(q) - qup} down' if q else '')\n",
+     "                   + ''\n", ST),
+    ('NCG-battery a2tcmp within-noise count dropped', 'NCG-battery/a2tcmp.py',
+     "    return out, (f'; within noise {k}' if k else '') + (', all of them' if k and not out else '')\n",
+     "    return out, (', all of them' if k and not out else '')\n", ST),
     ('NCG-battery a2tcmp allocation read as instructions', 'NCG-battery/a2tcmp.py',
      "                v = f[column] if column < len(f) else '-'\n",
      '                v = f[1]\n', ST),

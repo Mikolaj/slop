@@ -10,7 +10,11 @@ allocated, its instructions:u (with the assembler it runs; stats/NAME, the
 bytes. Instructions rising with the collections or the copied bytes are
 the collector's at least in part; rising with both steady, the mutator's.
 For each figure, the geometric mean of B/A, the total's ratio, the
-benchmarks moving by 0.2% and 1% either way, the extremes.
+benchmarks moving by 0.2% and 1% either way, the extremes. Of those moving
+by 0.2%, the ones whose move lies within the noise recorded for them at the
+runs' level in pins/noise.tsv beside this script (noisepin.py's) are counted
+after the counts, `; within noise U up, D down`, with `, all of them` where
+that is every one, and the extremes are taken from the others.
 
 Usage: python3 tools/NCG-battery/nbcmp.py [--work DIR] [--out DIR] A B
        python3 tools/NCG-battery/nbcmp.py [--work DIR] [--out DIR] --table A
@@ -35,7 +39,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from battery import WORK  # noqa: E402
+from battery import WORK, load_noise, within_noise  # noqa: E402
 
 MOVE, BAR = 0.002 - 1e-12, 0.01 - 1e-12
 
@@ -194,7 +198,15 @@ def keep(n, out, outdir=None, drop=False, say=print):
         say(f'{out}: removed {root}')
 
 
-def compare(n, a, b, outdir=None):
+def level(run):
+    """The level of nofib's run, by its name as battery.py gives it."""
+    return '-O1' if run.startswith('o1-') else '-O0' if run.startswith('o0-') else '-O2'
+
+
+def compare(n, a, b, outdir=None, noise=None):
+    """The comparison's lines, noise noisepin.py's table as load_noise
+    reads it, the pin's where None."""
+    noise = load_noise() if noise is None else noise
     out = []
     fa, fb = load(n, a, outdir), load(n, b, outdir)
     both = sorted(set(fa) & set(fb))
@@ -210,15 +222,18 @@ def compare(n, a, b, outdir=None):
         gm = math.exp(sum(math.log(r) for r, _ in rs) / len(rs))
         up = sorted(((r, t) for r, t in rs if r - 1 >= MOVE), reverse=True)
         dn = sorted((r, t) for r, t in rs if 1 - r >= MOVE)
+        nz = noise.get((f'nofib {level(a)}', key), {}) if level(a) == level(b) else {}
+        q = [(r, t) for r, t in up + dn if within_noise(nz, t, r)]
+        qup = sum(r > 1 for r, _ in q)
         tot = (sum(fb[t][key] for _, t in rs) / sum(fa[t][key] for _, t in rs))
         same = sum(r == 1 for r, _ in rs)
         out.append(f'  {name} ({len(rs)}): geomean {gm:.5f}, total {tot:.5f},'
                    f' equal {same}; up by 0.2% {len(up)}, by 1%'
                    f' {sum(r - 1 >= BAR for r, _ in up)}; down by 0.2% {len(dn)},'
-                   f' by 1% {sum(1 - r >= BAR for r, _ in dn)}')
-        for r, t in up[:5]:
-            out.append(f'      {r:.4f} {t}')
-        for r, t in dn[:5]:
+                   f' by 1% {sum(1 - r >= BAR for r, _ in dn)}'
+                   + (f'; within noise {qup} up, {len(q) - qup} down' if q else '')
+                   + (', all of them' if q and len(q) == len(up) + len(dn) else ''))
+        for r, t in [x for x in up if x not in q][:5] + [x for x in dn if x not in q][:5]:
             out.append(f'      {r:.4f} {t}')
     return out
 
@@ -288,7 +303,7 @@ def self_test():
                   [(c(out, 'spectral/xx', 'Main'), 30)])
         plant(n, 'B', 'real/y', {'instr': 5, 'alloc': 5, 'gcs': 1, 'copied': 1},
               [], [])
-        got = compare(n, 'A', 'B')
+        got = compare(n, 'A', 'B', noise={})
         want = ['A to B: benchmarks run by both 2 (only A: 0, only B: 1)',
                 '  program instructions (2): geomean 1.00499, total 1.00250,'
                 ' equal 1; up by 0.2% 1, by 1% 1; down by 0.2% 0, by 1% 0',
@@ -319,6 +334,31 @@ def self_test():
                 break
         if len(got) != len(want):
             bad.append(f'{len(got)} lines, not {len(want)}')
+        # The noise: of the programs' instructions p1's rise and p3's fall
+        # within theirs and p2's rise past its own, so p2 alone is named;
+        # p1's allocation, the only one moving, within its noise; the table
+        # filed under -O1 marking nothing in these -O2 runs, nor -O2's in F
+        # against an -O1 run.
+        for out, k in (('F', 0), ('G', 1), ('o1-G', 1)):
+            for t, ins, al in (('p1', 1.03, 1.01), ('p2', 1.01, 1), ('p3', 0.995, 1)):
+                plant(n, out, f'spectral/{t}', {'instr': 1000 * ins ** k, 'alloc': 100 * al ** k}, [], [])
+        nz = {('nofib -O2', 'instr'): {'spectral/p1': 0.05, 'spectral/p2': 0.001, 'spectral/p3': 0.01},
+              ('nofib -O2', 'alloc'): {'spectral/p1': 0.02}}
+        plain = compare(n, 'F', 'G', noise={})
+        if plain[2:5] != ['      1.0300 spectral/p1', '      1.0100 spectral/p2', '      0.9950 spectral/p3'] \
+                or plain[6] != '      1.0100 spectral/p1':
+            bad.append(f'F to G without noise: {plain[:7]}')
+        got = compare(n, 'F', 'G', noise=nz)
+        want = (plain[:1] + [plain[1] + '; within noise 1 up, 1 down', plain[3],
+                             plain[5] + '; within noise 1 up, 0 down, all of them'] + plain[7:])
+        if got != want:
+            bad.append(f'F to G within noise: {got[:5]}')
+        got = compare(n, 'F', 'G', noise={('nofib -O1', k[1]): v for k, v in nz.items()})
+        if got != plain:
+            bad.append(f"F to G with -O1's noise: {got[:5]}")
+        got = compare(n, 'F', 'o1-G', noise=nz)
+        if got[1:] != plain[1:]:
+            bad.append(f'F to o1-G: {got[:5]}')
         got = table(n, 'B')
         want = ['real/y\t5\t5\t-\t-\t-\t1\t1\t-\t-',
                 'spectral/x\t1010\t100\t1500\t6020\t300\t20\t100\t3\t13']

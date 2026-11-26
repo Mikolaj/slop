@@ -78,13 +78,12 @@ import nbcmp  # noqa: E402
 import pkgcmp  # noqa: E402
 import tickets  # noqa: E402
 from battery import (COMPILE_COST, FUZZ_FIRST, FUZZ_LANES, FUZZ_PER_LANE,  # noqa: E402
-                     FUZZ_RUN, WORK)
+                     FUZZ_RUN, NOISE, WORK, load_noise)
 
 NOFIB = {'instr': 0.002, 'alloc': 0.002, 'calloc': 0.002, 'size': 0.002, 'cinstr': 0.01}
 PKG = {'containers': 0.001, 'megaparsec': 0.001, 'vector': 0.0005}
 A2T, COMP_ALLOC, COMP_INSTR = 0.002, 0.001, 0.01
 SCALE = os.path.join(os.path.dirname(HERE), 'NCG-scale', 'report.py')
-NOISE = os.path.join(HERE, 'pins', 'noise.tsv')
 WITHIN = ' (within noise)'
 # compile-cost.py compare's line of a label: instructions, their change,
 # bytes allocated, their change
@@ -105,20 +104,6 @@ def listing(title, rs, bar):
     return ([f'{title} by {bar:.2%}: {up} up, {len(m) - up} down'
              + (f'; within noise {qup} up, {len(q) - qup} down' if q else '')]
             + [f'  {r * 100:+.3f}%  {k}  {x:.0f} {y:.0f}' for r, k, x, y in m])
-
-
-def load_noise(path):
-    """noisepin.py's table, {(section, statistic): {row: noise}}, or {} where
-    path is absent."""
-    out = {}
-    if not os.path.exists(path):
-        return out
-    with open(path) as fh:
-        for line in fh:
-            f = line.rstrip('\n').split('\t')
-            if len(f) == 5 and not line.startswith('#'):
-                out.setdefault((f[0], f[1]), {})[f[2]] = float(f[3])
-    return out
 
 
 def marked(rs, noise):
@@ -169,7 +154,7 @@ def nofib(work, a, b, outdir=None, noise=None):
         try:
             if lev == '-O2':
                 ra, rb = run_name(names, a), run_name(names, b)
-            out += nbcmp.compare(n, ra, rb, outdir)
+            out += nbcmp.compare(n, ra, rb, outdir, noise)
             fa, fb = nbcmp.load(n, ra, outdir), nbcmp.load(n, rb, outdir)
         except (ValueError, OSError) as e:
             out.append(f'  not compared: {e}')
@@ -243,7 +228,7 @@ def a2t(outdir, a, b, variant='', noise=None):
         aa, ab = (a2tcmp.load(os.path.join(outdir, f'{pre}{x}.tsv'), 3) for x in (a, b))
     except OSError as e:
         return out + [f'  not compared: {e}']
-    out.append(a2tcmp.compare(a, b, ca, cb, 0))
+    out.append(a2tcmp.compare(a, b, ca, cb, 0, noise=noise.get((out[0], 'instr'), {})))
     for title, key, x, y in (('instructions a call', 'instr', ca, cb),
                              ('bytes allocated a call', 'alloc', aa, ab)):
         rs = [(c, x[c], y[c]) for c in sorted(x) if x[c] and y.get(c)]
@@ -551,10 +536,14 @@ def self_test():
                       '  instructions by 0.10%: 1 up, 0 down\n    +1.000%  p/All.s (stable)  1000 1010',
                       'vector -O1\n',
                       '  allocation by 0.05%: 1 up, 0 down\n    +1.000%  All.v  100 101',
+                      '  program instructions (1): geomean 1.01000, total 1.01000, equal 0; up by 0.2% 1,'
+                      ' by 1% 1; down by 0.2% 0, by 1% 0; within noise 1 up, 0 down, all of them\n'
+                      '  program bytes allocated (1)',
                       '  bytes allocated a call by 0.20%: 1 up, 0 down\n    +2.010%  c  50 51',
                       '  instructions a call by 0.20%: 1 up, 1 down; within noise 1 up, 0 down\n'
                       '    +1.000%  c (within noise)  100 101\n    -1.000%  d  100 99\n',
-                      'A2T groups\nA to B: cells counted in both 1 of 1\n  worse by 0.2%: 1, by 1%: 1\n'
+                      'A2T groups\nA to B: cells counted in both 1 of 1\n  worse by 0.2%: 1, by 1%: 1;'
+                      ' within noise 1, all of them\n'
                       '  better by 0.2%: 0\n  instructions a call by 0.20%: 1 up, 0 down;'
                       ' within noise 1 up, 0 down\n    +1.000%  summed:c (within noise)  200 202\n',
                       'megaparsec -O2\n  not compared:',

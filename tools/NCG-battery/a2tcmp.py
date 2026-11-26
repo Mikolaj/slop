@@ -8,7 +8,12 @@ column, from 2026-11-07). The thresholds are those the full A2T runs were
 read by. A or B written VARIANT:LABEL, VARIANT full or groups, names
 OUT/a2t-VARIANT-LABEL.tsv, the counts of battery.py's part a2t-full
 or a2t-groups (its setting 17), so that two labels of one variant compare,
-or two variants on the cells they share.
+or two variants on the cells they share. Of the cells worse or better by
+0.2%, the ones whose move lies within the noise recorded for them in
+pins/noise.tsv beside this script (noisepin.py's), the sample's or the
+groups' where both labels name the same one, are counted after the count,
+`; within noise K`, with `, all of them` where that is every one, and the
+worst and the best are taken from the others.
 
 Usage: python3 tools/NCG-battery/a2tcmp.py [--out DIR] A B [N]
        python3 tools/NCG-battery/a2tcmp.py --self-test
@@ -21,7 +26,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from battery import WORK  # noqa: E402
+from battery import WORK, load_noise, within_noise  # noqa: E402
 
 MOVE, BAR = 0.002, 0.01
 VARIANTS = ('full', 'groups')
@@ -48,17 +53,29 @@ def load(path, column=1):
     return out
 
 
-def compare(a, b, ca, cb, n, what='cells counted'):
+def within(rs, noise):
+    """rs, (ratio, cell) each, split into those outside their noise in
+    noise, {cell: noise}, and the count of the rest as compare words it."""
+    out = [(r, c) for r, c in rs if not within_noise(noise, c, r)]
+    k = len(rs) - len(out)
+    return out, (f'; within noise {k}' if k else '') + (', all of them' if k and not out else '')
+
+
+def compare(a, b, ca, cb, n, what='cells counted', noise=None):
+    """The comparison's lines, noise {cell: noise} of the counts' section
+    and statistic."""
     both = {c: cb[c] / ca[c] for c in ca if ca[c] and cb.get(c)}
     worse = sorted(((r, c) for c, r in both.items() if r - 1 >= MOVE - 1e-12), reverse=True)
     better = sorted((r, c) for c, r in both.items() if 1 - r >= MOVE - 1e-12)
+    (wo, wq), (bo, bq) = within(worse, noise or {}), within(better, noise or {})
     out = [f'{a} to {b}: {what} in both {len(both)} of {len(set(ca) | set(cb))}',
-           f'  worse by 0.2%: {len(worse)}, by 1%: {sum(r - 1 >= BAR - 1e-12 for r, _ in worse)}']
-    out += [f'    {r:.4f}  {c}  {ca[c]} {cb[c]}' for r, c in worse[:n]]
+           f'  worse by 0.2%: {len(worse)}, by 1%: {sum(r - 1 >= BAR - 1e-12 for r, _ in worse)}'
+           + wq]
+    out += [f'    {r:.4f}  {c}  {ca[c]} {cb[c]}' for r, c in wo[:n]]
     if better:
         out.append(f'  better by 0.2%: {len(better)}, median ratio'
-                   f' {statistics.median(r for r, _ in better):.4f},'
-                   f' best {better[0][0]:.4f} ({better[0][1]})')
+                   f' {statistics.median(r for r, _ in better):.4f}'
+                   + (f', best {bo[0][0]:.4f} ({bo[0][1]})' if bo else '') + bq)
     else:
         out.append('  better by 0.2%: 0')
     for lab, mine in ((a, ca), (b, cb)):
@@ -115,6 +132,27 @@ def self_test():
                             'thin:f'], capture_output=True, text=True)
         if p.returncode != 2 or 'a variant is one of' not in p.stderr:
             bad.append(f'an unknown variant: exit {p.returncode}, {p.stderr!r}')
+    # The noise: x's rise within its own and w's past, so w alone is listed;
+    # y's fall, the best, within its own and z's past, so z is named; x and y
+    # alone, all of them within; no table, every cell as before.
+    ca, cb = {'x': 100, 'w': 100, 'y': 100, 'z': 100}, {'x': 101.5, 'w': 103, 'y': 97, 'z': 99}
+    nz = {'x': 0.02, 'w': 0.001, 'y': 0.05}
+    for got, want in (
+            (compare('a', 'b', ca, cb, 5, noise=nz),
+             'a to b: cells counted in both 4 of 4\n'
+             '  worse by 0.2%: 2, by 1%: 2; within noise 1\n'
+             '    1.0300  w  100 103\n'
+             '  better by 0.2%: 2, median ratio 0.9800, best 0.9900 (z); within noise 1'),
+            (compare('a', 'b', {c: ca[c] for c in 'xy'}, {c: cb[c] for c in 'xy'}, 5, noise=nz),
+             'a to b: cells counted in both 2 of 2\n'
+             '  worse by 0.2%: 1, by 1%: 1; within noise 1, all of them\n'
+             '  better by 0.2%: 1, median ratio 0.9700; within noise 1, all of them'),
+            (compare('a', 'b', ca, cb, 5),
+             'a to b: cells counted in both 4 of 4\n  worse by 0.2%: 2, by 1%: 2\n'
+             '    1.0300  w  100 103\n    1.0150  x  100 101.5\n'
+             '  better by 0.2%: 2, median ratio 0.9800, best 0.9700 (y)')):
+        if got != want:
+            bad.append(f'noise: {got!r}, not {want!r}')
     for x in bad:
         print('FAIL', x)
     print('ok   a2tcmp.py self-test' if not bad else f'{len(bad)} failed')
@@ -138,9 +176,13 @@ def main(argv):
     except (OSError, ValueError) as e:
         print(e, file=sys.stderr)
         return 2
-    print(compare(a, b, ca, cb, n))
+    va, vb = (x.rpartition(':')[0] for x in (a, b))
+    noise = load_noise() if va == vb else {}
+    sec = f'A2T {va}'.rstrip()
+    print(compare(a, b, ca, cb, n, noise=noise.get((sec, 'instr'))))
     if any(aa.values()) and any(ab.values()):
-        print(compare(a, b, aa, ab, n, 'cells allocating, bytes a call,'))
+        print(compare(a, b, aa, ab, n, 'cells allocating, bytes a call,',
+                      noise.get((sec, 'alloc'))))
     return 0
 
 

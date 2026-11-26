@@ -321,6 +321,8 @@ TICKETS = os.path.join(HERE, 'tickets.py')
 NBCMP = os.path.join(HERE, 'nbcmp.py')
 UTF8 = os.path.join(HERE, 'utf8.py')
 FUZZ_RUN = os.path.join(os.path.dirname(HERE), 'NCG-fuzz', 'run.py')
+# noisepin.py's table, read by runreport.py, nbcmp.py and a2tcmp.py
+NOISE = os.path.join(HERE, 'pins', 'noise.tsv')
 
 # The settings of the docstring, by number.
 ROUNDS = {'containers': 5, 'vector': 5, 'megaparsec': 10}  # 3
@@ -409,6 +411,25 @@ A2T_STEPS = ('deps', 'build', 'run')
 # the steps a PART may name, in the order they run
 STEPS = {**{x: ('build', 'run') for x in PKG_PARTS}, 'a2t': A2T_STEPS}
 EOF = 'NCG_EOF'
+
+
+def load_noise(path=NOISE):
+    """noisepin.py's table, {(section, statistic): {row: noise}}, or {} where
+    path is absent."""
+    out = {}
+    if not os.path.exists(path):
+        return out
+    with open(path) as fh:
+        for line in fh:
+            f = line.rstrip('\n').split('\t')
+            if len(f) == 5 and not line.startswith('#'):
+                out.setdefault((f[0], f[1]), {})[f[2]] = float(f[3])
+    return out
+
+
+def within_noise(noise, row, r):
+    """Whether ratio r of row moves within row's noise in noise, {row: noise}."""
+    return row in noise and abs(r - 1) <= noise[row]
 
 
 def q(s):
