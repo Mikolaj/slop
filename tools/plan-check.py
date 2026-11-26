@@ -11,14 +11,16 @@ A register is a Markdown document holding entries "N. text", or "N, M. text"
 for a merged entry, at line starts after its first "## " heading, and, before
 that heading, a sentence beginning "Retired:" that lists the numbers dropped
 ("8, 16 and 50", "74 to 77"). An entry, and any OTHER document, cites entries
-as "ruling N" or "rulings N, M and K to L". It prints, and exits 1 where 1, 3
-or 6 finds anything:
+as "ruling N" or "rulings N, M and K to L". It prints, and exits 1 where 1, 2,
+3 or 6 finds anything:
 
 1. a reference, in RULINGS or an OTHER document, to a number that is neither
    an entry nor retired;
-2. an entry citing another that does not cite it back, for eyeballing:
-   a pointer may be one-way, an amendment may not, the amended entry read
-   alone giving the old rule;
+2. an amendment the other side does not cite: an entry that "amends" or is
+   "amending" ruling N, or is "amended by" ruling N, the verb's first letter
+   in either case, where entry N does not cite it; the clause is read to its
+   semicolon, colon or full stop. The amended entry read alone would give
+   the old rule. A pointer that amends nothing may be one-way;
 3. an entry number used twice;
 4. (information) a reference to a retired number.
 
@@ -53,6 +55,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: E402
 
 REF = re.compile(r'\b[Rr]ulings? (\d+(?:(?:, and |, | and | to )\d+)*)\b')
+AMEND = re.compile(r'\b([Aa]mends|[Aa]mending|[Aa]mended by)\b([^;:]*?)(?=[;:]|\.\s|\.$|$)')
 
 
 def flat(s):
@@ -66,6 +69,14 @@ def refs(text):
         for a, b in re.findall(r'(\d+)(?: to (\d+))?', lst):
             out |= set(range(int(a), int(b or a) + 1))
     return out
+
+
+def amendments(text):
+    """The numbers a text says it amends, and those it says amend it."""
+    amends, by = set(), set()
+    for verb, clause in AMEND.findall(text):
+        (by if verb.lower() == 'amended by' else amends).update(refs(clause))
+    return amends, by
 
 
 def register(text):
@@ -103,10 +114,14 @@ def findings(docs):
         out.append(f'3. entry {n} is numbered twice')
         bad = True
     for n, t in sorted(ents.items()):
+        amends, by = amendments(t)
+        for verb, rs in (('amends', amends), ('is amended by', by)):
+            for r in sorted(rs - {n}):
+                if r in ents and n not in refs(ents[r]):
+                    out.append(f'2. {n} {verb} {r}, which does not cite {n} back')
+                    bad = True
         for r in sorted(refs(t) - {n}):
-            if r in ents and n not in refs(ents[r]):
-                out.append(f'2. {n} cites {r}, which does not cite {n} back')
-            elif r in retired:
+            if r in retired:
                 out.append(f'4. {n} cites retired {r}')
     out.append(f'{len(ents)} entries, {len(retired)} retired numbers')
     return out, bad
@@ -187,20 +202,22 @@ def self_test():
            ' ruling 1; rulings 2 to 3 stand.\n\n'
            '5. A first entry numbered 5.\n\n'
            '5. Cites ruling 9, retired, and ruling 1. Words: "this was only in'
-           ' a summary" (M3). Status: in force.\n')
-    other = 'See rulings 1, 2 and 8, ruling 7, ruling 10 and ruling 12.\n'
+           ' a summary" (M3). Status: in force.\n\n'
+           '13. Eight CPUs. Status: amends ruling 2. Ruling 1 stands.\n\n'
+           '14. A rule. Status: in force. Amended by ruling 3: see ruling 1.\n')
+    other = ('See rulings 1, 2 and 8, ruling 7, ruling 10, ruling 12'
+             ' and rulings 15 to 16.\n')
     want = {
         '1. plan.md: ruling 6 is neither an entry nor retired',
         '1. state.md: ruling 8 is neither an entry nor retired',
         '1. state.md: ruling 12 is neither an entry nor retired',
+        '1. state.md: ruling 15 is neither an entry nor retired',
+        '1. state.md: ruling 16 is neither an entry nor retired',
         '3. entry 5 is numbered twice',
-        '2. 3 cites 1, which does not cite 3 back',
-        '2. 3 cites 2, which does not cite 3 back',
-        '2. 4 cites 2, which does not cite 4 back',
-        '2. 4 cites 3, which does not cite 4 back',
-        '2. 5 cites 1, which does not cite 5 back',
+        '2. 13 amends 2, which does not cite 13 back',
+        '2. 14 is amended by 3, which does not cite 14 back',
         '4. 5 cites retired 9',
-        '5 entries, 4 retired numbers',
+        '7 entries, 4 retired numbers',
     }
     lines = [
         {'type': 'user', 'message': {'role': 'user',
@@ -218,6 +235,10 @@ def self_test():
     got, fired = findings([('plan.md', reg), ('state.md', other)])
     if set(got) != want or not fired:
         bad.append(f'FAIL: findings {sorted(set(got) ^ want)} differ, fired {fired}')
+    for tail, fire in (('see ruling 1', False), ('amends ruling 1', True)):
+        got, fired = findings([('r.md', f'# R\n\n## T\n\n1. A rule.\n\n2. {tail}.\n')])
+        if fired != fire:
+            bad.append(f'FAIL: an entry that says "{tail}" alone gave {got}, fired {fired}')
     with tempfile.TemporaryDirectory() as t:
         tr = os.path.join(t, 'session.jsonl')
         with open(tr, 'w') as f:

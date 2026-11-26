@@ -9569,6 +9569,32 @@
    "discovery": "in-use",
    "notes": "2026-11-24: the rebuild launched at 02:57 on for-review-master 98a1ba29d9 failed fr00 at 04:28 and fr01 at 05:36 so; the session's labels had been accepted by its own check of that failure, run by hand after label.py's battery (c01, c11, c12, the tip variants), which the rebuild had no way to run. The planted chain the case runs on is the self-test's.",
    "no_audit": "other:the-planted-chain-lives-in-the-tools-own-self-test"
+  },
+  {
+   "id": "plan-check-01",
+   "program": "plan-check.py",
+   "name": "check 2 reported every citation an entry did not get back, a pointer and an amendment alike, so the one amendment unreadable from the amended side sat among hundreds of pointers, and the exit status ignored it",
+   "family": "other:proxy-for-property",
+   "fix_rev": "self",
+   "trigger": "a register whose entry 2 points to ruling 1 and whose entry 3 says it amends ruling 1, entry 1 citing neither",
+   "ok": "'2. 3 amends 1, which does not cite 3 back' alone of the two, exit 1",
+   "bug": "'2. 2 cites 1, which does not cite 2 back' and '2. 3 cites 1, which does not cite 3 back' alike, exit 0",
+   "proved": "ran",
+   "harm": "fired",
+   "discovery": "in-use",
+   "notes": "2026-11-26, dist-ghcho's register of 451 entries: check 2 printed hundreds of lines, of which the session reported one, the newest entry's, as the checker's warning (chat item 8437.4), and Mikolaj asked for the warning or the checker to be fixed; the narrowed check then found twelve one-way amendments there.",
+   "plant_cmd": "printf '# R\\n\\n## T\\n\\n1. Use four CPUs. Status: in force.\\n\\n2. A pointer to ruling 1. Status: in force.\\n\\n3. Six CPUs. Status: amends ruling 1.\\n' > reg.md",
+   "invoke": [
+    "{tmp}/reg.md"
+   ],
+   "expect_exit": 1,
+   "expect_text": "2. 3 amends 1, which does not cite 3 back",
+   "expect_absent": "2. 2 cites 1",
+   "bug_exit": 0,
+   "bug_text": [
+    "2. 2 cites 1, which does not cite 2 back",
+    "2. 3 cites 1, which does not cite 3 back"
+   ]
   }
  ]
 }
