@@ -97,3 +97,11 @@ compiler/GHC/CmmToAsm.hs
 compiler/GHC/CmmToAsm/
 .gitlab/ci.sh
 .gitlab/jobs.yaml
+
+# Names in docs/ghc-issue-rts-io-result-unsigned-test.md, the record of
+# GHC #28208, never files of ~/slop: its Haskell reproducer, written into
+# the reader's own scratch directory from the issue's text, and two files
+# of GHC's tree that its body names beside their links.
+T.hs
+rts/IOManager.h
+rts/posix/SelectBis.c
