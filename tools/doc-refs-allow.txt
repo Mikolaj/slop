@@ -105,3 +105,36 @@ compiler/GHC/CmmToAsm/
 T.hs
 rts/IOManager.h
 rts/posix/SelectBis.c
+
+# Names in docs/ghc-issue-ncg-unfiled-bugs.md, the record of GHC #28222,
+# and in the records of GHC #28211 to #28221, the issues taken out of it,
+# never files of ~/slop: their reproducers, written into the reader's own
+# scratch directory from the issues' text, nofib's real/fluid/Chl_decomp.hs,
+# and two files of GHC's tree that the bodies name.
+B2.hs
+Chl_decomp.hs
+E.hs
+E114.hs
+F.hs
+F1.hs
+Force.hs
+G1.hs
+H.hs
+H7.hs
+K2047.hs
+M5.hs
+M8.hs
+Main1.hs
+Main3.hs
+R14.hs
+T8.hs
+W7.hs
+X.hs
+b.hs
+drv7.c
+ext.w.h
+gen_spill40.py
+sinms.c
+stub.c
+compiler/CodeGen.Platform.h
+testsuite/tests/regalloc/regalloc_unit_tests.hs
