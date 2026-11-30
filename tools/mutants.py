@@ -3195,6 +3195,13 @@ MUTANTS = [
     ("NCG-battery noisepin repeats against p106's full count", 'NCG-battery/noisepin.py',
      "            full = a2tcmp.load(os.path.join(outdir, f'a2t-full-{label}.tsv'), col)\n",
      "            full = a2tcmp.load(os.path.join(outdir, 'a2t-full-p106.tsv'), col)\n", ST),
+    # The same-code commits' pairs widen the run-time rows only (Mikolaj's
+    # ruling 648).
+    ("NCG-battery noisepin same-code pairs taken for the compile rows", 'NCG-battery/noisepin.py',
+     '        keys = [k for k in runreport.NOFIB if (a, b) in PAIRS or k not in COMPILE]\n',
+     '        keys = runreport.NOFIB\n', ST),
+    ("NCG-battery noisepin same-code pairs left out of A2T", 'NCG-battery/noisepin.py',
+     '        for a, b in PAIRS + SAMECODE:\n', '        for a, b in PAIRS:\n', ST),
     # A summary line's count of the rows within their recorded noise
     # (Mikolaj's word to the session, 2026-11-26).
     ('NCG-battery nbcmp within-noise count dropped', 'NCG-battery/nbcmp.py',
