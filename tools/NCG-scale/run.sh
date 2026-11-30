@@ -1,6 +1,6 @@
 #!/bin/bash
 # run.sh OUT BASE LABEL...: the scaling probes, gen.py's shapes at N = $SCALEN
-# (default 50 100 200 400), each compiled to assembly at the levels gen.py
+# (default 100 200 400 800 1600), each compiled to assembly at the levels gen.py
 # names for it, by each compiler, BASE first; a compiler is
 # LABEL=PATH, or LABEL for ghc-LABEL/_build/stage1/bin/ghc under the working
 # directory, the bootstrapped stage-2 compiler, whose cost the stage-1 one
@@ -17,7 +17,7 @@ set -u
 H=$(dirname "$(realpath "$0")")
 OUT=$(realpath -m "$1"); shift
 W=/tmp/claude-1000/scale/$(basename "$OUT" .txt)
-NS=${SCALEN:-50 100 200 400}
+NS=${SCALEN:-100 200 400 800 1600}
 ulimit -v 8000000
 mkdir -p "$W" && (cd "$W" && python3 "$H/gen.py" $NS) || exit 1
 for spec in "$@"; do

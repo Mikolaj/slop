@@ -288,7 +288,7 @@ def scale(outdir, a, b):
     if not (os.path.exists(fa) and os.path.exists(fb)):
         return ['scaling probes', '  not compared: a table is missing']
     rc, text = run_tool([sys.executable, SCALE, fa, fb])
-    flagged = [x for x in text.split('\n') if 'FLAG' in x]
+    flagged = [x for x in text.split('\n') if x.startswith(('ORDER', 'FACTOR'))]
     return (['scaling probes', f'  flagged rows: {len(flagged)}'] + ['    ' + x for x in flagged]
             + ['  ' + x for x in text.rstrip('\n').split('\n')])
 
