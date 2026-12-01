@@ -2293,6 +2293,30 @@ MUTANTS = [
     ('cg-read --decode ignored', 'cg-read.py',
      "    return zdecode(name) if decode and name != 'other' else name\n",
      '    return name\n', ST),
+    # codeonly.py (2026-12-01): its two defects and the readers its cases name.
+    # codeonly-01: a // inside a C string taken for a comment, so y.c reads
+    # as comments.
+    ('codeonly a // in a C string a comment', 'codeonly.py',
+     '        elif c in \'"\\\'\':\n',
+     '        elif False:\n', ST),
+    # codeonly-02: a string not ended at its line, so the Alex escape of N.x
+    # runs it to the quote before {-, and the comment to the end.
+    ('codeonly a string runs past its line', 'codeonly.py',
+     '            while j < n and s[j] not in \'"\\n\':\n',
+     '            while j < n and s[j] != \'"\':\n', ST),
+    # codeonly: --> read as a line comment, so B.hs reads as comments.
+    ('codeonly an operator of dashes a comment', 'codeonly.py',
+     '            if j < n and s[j] in SYM:\n',
+     '            if False:\n', ST),
+    # codeonly: a block comment open at the end no longer unread, so O.hs
+    # reads as comments.
+    ('codeonly an unclosed comment read', 'codeonly.py',
+     '    if depth:\n        raise Unclosed\n',
+     '', ST),
+    # codeonly: a change of indentation alone called code, so L.hs fails.
+    ('codeonly layout read as code', 'codeonly.py',
+     "        return 'layout'\n",
+     "        return 'code'\n", ST),
     # compile-cost.py (2026-11-03): each figure, warning and exit of the
     # self-test's, and the buckets and z-decoding from cgwork.py.
     ('compile-cost compare drops the assembly hashes', 'compile-cost.py',
