@@ -1351,6 +1351,24 @@ MUTANTS = [
      "            if m and '\"' not in line[:m.start()]:\n", '            if False:\n', ST),
     ('workaround-cites block comments unread', 'workaround-cites.py',
      '        if i in spans:\n', '        if False:\n', ST),
+    # glab-search.py (2026-12-01): its paging, quoting and union.
+    # glab-search-01: one page of a hundred kept, as in the writers' search.sh,
+    # so "big" loses its third page.
+    ('glab-search one page kept', 'glab-search.py',
+     '        if len(got) < PER_PAGE:\n            return hits\n',
+     '        return hits\n', ST),
+    # glab-search: a slash in a term left unquoted.
+    ('glab-search a term not quoted whole', 'glab-search.py',
+     '                f\'?search={urllib.parse.quote(term, safe="")}&state=all\'\n',
+     "                f'?search={urllib.parse.quote(term)}&state=all'\n", ST),
+    # glab-search: the hits most terms found no longer first.
+    ('glab-search the union by key alone', 'glab-search.py',
+     '                                       key=lambda x: (-len(x[1][1]), x[0])):\n',
+     '                                       key=lambda x: x[0]):\n', ST),
+    # glab-search: a search past the page limit returned, not refused.
+    ('glab-search an endless search runs on', 'glab-search.py',
+     '    raise Refused(f\'"{term}" finds over {MAX_PAGES * PER_PAGE} {kind}:\'\n',
+     '    return hits\n    raise Refused(f\'"{term}" finds over {MAX_PAGES * PER_PAGE} {kind}:\'\n', ST),
     # hascallstack (2026-10-08): each watched failing its self-test before
     # it was written down here.
     ('hascallstack contract wording ignored', 'hascallstack.py',
