@@ -47,6 +47,7 @@ STEPS = [
     ('check-doc-wrap self-test', ['python3', '{root}/check-doc-wrap.py', '--self-test']),
     ('check-plan-citations self-test', ['python3', '{root}/check-plan-citations.py', '--self-test'], '{root}/..'),
     ('codeonly self-test', ['python3', '{root}/codeonly.py', '--self-test']),
+    ('commit-wrap self-test', ['python3', '{root}/commit-wrap.py', '--self-test']),
     ('compile-cost self-test', ['python3', '{root}/compile-cost.py', '--self-test']),
     ('core-diff self-test', ['python3', '{root}/core-diff.py', '--self-test']),
     ('ctime-diff self-test', ['python3', '{root}/ctime-diff.py', '--self-test']),

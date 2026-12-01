@@ -2361,6 +2361,23 @@ MUTANTS = [
     ('codeonly layout read as code', 'codeonly.py',
      "        return 'layout'\n",
      "        return 'code'\n", ST),
+    # commit-wrap.py (2026-12-01): from r529's wrapbody.py.
+    # commit-wrap-01: the prototype's trailer block, an Assisted-by line alone.
+    ('commit-wrap trailers are Assisted-by alone', 'commit-wrap.py',
+     '    return bool(TRAILER.match(lines[0])) and all(\n',
+     "    return lines[0].startswith('Assisted-by:') and len(lines) == 1 and all(\n", ST),
+    # commit-wrap-01: a message with no body given to wrap80.
+    ('commit-wrap a bodiless message wrapped', 'commit-wrap.py',
+     "    if not body.strip():\n        return subject + '\\n\\n' + tail + '\\n', 0\n",
+     '', ST),
+    # commit-wrap: a trailer continued on an indented line read as prose.
+    ('commit-wrap a continued trailer is body', 'commit-wrap.py',
+     "        TRAILER.match(ln) or ln[:1] in (' ', '\\t') for ln in lines[1:])\n",
+     '        TRAILER.match(ln) for ln in lines[1:])\n', ST),
+    # commit-wrap: --check exits 0 on a body off the fixed point.
+    ('commit-wrap --check passes everything', 'commit-wrap.py',
+     '                    bad = 1\n',
+     '                    bad = 0\n', ST),
     # compile-cost.py (2026-11-03): each figure, warning and exit of the
     # self-test's, and the buckets and z-decoding from cgwork.py.
     ('compile-cost compare drops the assembly hashes', 'compile-cost.py',
