@@ -1071,7 +1071,8 @@ are in its docstring: read it before the first run.
   executions read by `seq`; run `sweep` before reading a hot loop off
   `perf record` samples (B2).
 - `tools/obj-diff.py`: which object or assembly files, and which procedures
-  in them, differ between two builds, the compiler's identity masked.
+  or sections in them, differ between two builds, the compiler's identity
+  masked.
 - `tools/ticky-diff.py`: which closure allocates, or moved its allocation
   between two builds, from ticky runs of builds made with `-ticky` (I3, A1, B1).
 - `tools/core-diff.py`: which modules' Core, bindings, specialisations
