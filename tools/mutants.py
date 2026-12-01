@@ -2062,6 +2062,28 @@ MUTANTS = [
     ('obj-diff a file one side lacks ignored', 'obj-diff.py',
      '    return out, 1 if diff or oa or ob else 0\n',
      '    return out, 1 if diff else 0\n', ST),
+    # obj-diff --sections (2026-12-01): from cw3's secdiff-strict.py, itself
+    # cw1's secdiff.py with its first fault's two forms fixed.
+    # obj-diff-01, form 2: an identical section's jumps left out of the map.
+    ("obj-diff --sections an identical section's jumps unmapped", 'obj-diff.py',
+     '                              if target(p)[0] in la]\n',
+     '                              if False]\n', ST),
+    # obj-diff-01, form 1: only differing names paired, as in secdiff.py.
+    ('obj-diff --sections a same-named section unmapped', 'obj-diff.py',
+     "        named = [(na, nb)] if na != nb or '.L' in na or na in la else []\n",
+     '        named = [(na, nb)] if na != nb else []\n', ST),
+    # obj-diff-02: a section's size not compared, so .bss's growth is a rename.
+    ('obj-diff --sections sizes not compared', 'obj-diff.py',
+     '        if za != zb:\n',
+     '        if False:\n', ST),
+    # obj-diff-03: the object's map not one-to-one, its renames kept.
+    ('obj-diff --sections a map not one-to-one still a rename', 'obj-diff.py',
+     '        elif bad:\n',
+     '        elif False:\n', ST),
+    # obj-diff --sections: the .comment's GHC date compared.
+    ('obj-diff --sections bytes unmasked', 'obj-diff.py',
+     "    return ([(n, size, MASK.sub(b'V', bytes.fromhex(''.join(data.get(n, [])))),\n",
+     "    return ([(n, size, bytes.fromhex(''.join(data.get(n, []))),\n", ST),
     # obj-diff --ext, the dump's timestamps, two files, --procs and --show:
     # each part of a unit's normalisation, its naming and counts, the limit,
     # objects left out, and the filter and diff of --show.

@@ -3,8 +3,9 @@
 with what the compiler's identity puts into them masked.
 
 Usage: python3 tools/obj-diff.py [--all] [--ext EXT]... [--procs] [--show REGEX]
-           DIR_A DIR_B
-       python3 tools/obj-diff.py [--all] [--procs] [--show REGEX] FILE_A FILE_B
+           [--sections] DIR_A DIR_B
+       python3 tools/obj-diff.py [--all] [--procs] [--show REGEX] [--sections]
+           FILE_A FILE_B
        python3 tools/obj-diff.py --self-test
 
 Every file ending in `.o`, `.dyn_o`, `.p_o` or `.s` under DIR_A is compared
@@ -40,6 +41,26 @@ labels are renumbered`. --show REGEX, implying --procs, keeps the units whose
 name REGEX matches (re.search) and prints each one's unified diff of the units
 as compared, A's normalised text against B's.
 
+--sections follows each differing object, an ELF file, with its sections
+that differ, read by objdump: the sections in order, paired by position, each
+pair's size, bytes and relocations (offset, type, target, addend) compared,
+the masks applied to bytes and targets. Two layouts whose section names differ
+once local labels are masked print `  sections laid out apart:` with the first
+disagreement, and nothing more. A pair whose names, bytes and relocations
+agree but for local names (.L labels and the sections named by them) is
+renamed where the object's map of such names, A's to B's, is one-to-one:
+`  section renamed: A -> B`, and a count of the names renamed. The map takes
+the pair of names of every section at each position whose names differ or
+are local, and the local targets of every section's relocations, the
+identical sections' too, so a jump moved to a label
+of another section is a name the map pairs twice, and then every renamed pair
+of the object prints `  section differs: NAME (renamed, the map not
+one-to-one)` with the conflicting pairs. Any other difference prints
+`  section differs: NAME (why)`, the size, the first differing bytes or the
+first differing relocation; the first 20 lines unless --all. An object
+whose sections all agree differs in its symbol table or its headers, which
+are not compared.
+
 Exit 0 when no file differs beyond the masks and both sides hold the same
 files, 1 when one differs or one side holds a file the other lacks, 2 when
 the run did not happen: a missing directory, a bad option, or no such file
@@ -49,6 +70,7 @@ under DIR_A.
 import difflib
 import os
 import re
+import subprocess
 import sys
 import tempfile
 
@@ -162,9 +184,147 @@ def procs(x, y, show, every):
     return out
 
 
+def objdump(*args):
+    r = subprocess.run(['objdump', *args], capture_output=True, text=True)
+    if r.returncode:
+        raise OSError(f'objdump {" ".join(args)}: {r.stderr.strip()[:200]}')
+    return r.stdout
+
+
+def elf_sections(path):
+    """(the sections of an object in order, each (name, size, bytes,
+    relocations), its local symbols); bytes and relocation targets masked
+    as files are."""
+    names = []
+    for line in objdump('-h', '-w', path).split('\n'):
+        m = re.match(r'^\s*\d+\s+(\S+)\s+([0-9a-f]+)\s', line)
+        if m:
+            names.append((m.group(1), int(m.group(2), 16)))
+    data, cur = {}, None
+    for line in objdump('-s', path).split('\n'):
+        m = re.match(r'^Contents of section (.*):$', line)
+        if m:
+            cur = m.group(1)
+            data[cur] = []
+        elif cur and re.match(r'^ [0-9a-f]{4,} ', line):
+            hexes = line[line.index(' ', 1) + 1:][:35]
+            data[cur].append(''.join(hexes.split()))
+    rel, cur = {}, None
+    for line in objdump('-r', path).split('\n'):
+        m = re.match(r'^RELOCATION RECORDS FOR \[(.*)\]:$', line)
+        if m:
+            cur = m.group(1)
+            rel[cur] = []
+            continue
+        m = re.match(r'^([0-9a-f]{16}) (\S+)\s+(\S+)$', line)
+        if cur and m:
+            t = MASK.sub(b'V', m.group(3).encode()).decode()
+            rel[cur].append((int(m.group(1), 16), m.group(2), t))
+    local = set()
+    for line in objdump('-t', path).split('\n'):
+        m = re.match(r'^[0-9a-f]{16} l\s.*\s(\S+)$', line)
+        if m:
+            local.add(m.group(1))
+    return ([(n, size, MASK.sub(b'V', bytes.fromhex(''.join(data.get(n, [])))),
+              rel.get(n, [])) for n, size in names], local)
+
+
+def section_key(name):
+    """A section's name with its local labels and its string literal's
+    suffix masked: what two builds' layouts must agree on."""
+    name = re.sub(r'^\.rodata\.str\.\S+$', '.rodata.str.*', name)
+    return re.sub(r'\.L[A-Za-z0-9_]+', '.L*', name)
+
+
+def target(t):
+    """A relocation target split into its symbol and its addend."""
+    m = re.match(r'^(.*?)([+-]0x[0-9a-f]+)?$', t)
+    return m.group(1), m.group(2) or ''
+
+
+def sections(x, y, every):
+    """The lines of --sections under a differing object, x and y the two
+    paths; none where the file is not an object."""
+    with open(x, 'rb') as hx, open(y, 'rb') as hy:
+        if hx.read(4) != b'\x7fELF' or hy.read(4) != b'\x7fELF':
+            return []
+    try:
+        (sa, la), (sb, lb) = elf_sections(x), elf_sections(y)
+    except OSError as e:
+        return [f'  sections not read: {e}']
+    la |= {s[0] for s in sa}
+    lb |= {s[0] for s in sb}
+    ka, kb = [section_key(s[0]) for s in sa], [section_key(s[0]) for s in sb]
+    if ka != kb:
+        i = next((i for i, (p, q) in enumerate(zip(ka, kb)) if p != q),
+                 min(len(ka), len(kb)))
+        return [f'  sections laid out apart: {len(sa)} / {len(sb)}, the first'
+                f' at {i}: {sa[i][0] if i < len(sa) else "-"} /'
+                f' {sb[i][0] if i < len(sb) else "-"}']
+    pairs, rows = [], []
+    for (na, za, ha, ra), (nb, zb, hb, rb) in zip(sa, sb):
+        named = [(na, nb)] if na != nb or '.L' in na or na in la else []
+        if (na, za, ha, ra) == (nb, zb, hb, rb):
+            # An identical section's jumps name labels too: a jump whose
+            # label's section moved shows only in the map (obj-diff-01).
+            pairs += named + [(target(p)[0], target(q)[0])
+                              for (_, _, p), (_, _, q) in zip(ra, rb)
+                              if target(p)[0] in la]
+            continue
+        why = None
+        if za != zb:
+            why = f'size {za:#x} -> {zb:#x}'
+        elif ha != hb:
+            k = next((i for i in range(min(len(ha), len(hb)))
+                      if ha[i] != hb[i]), min(len(ha), len(hb)))
+            o = k & ~15
+            why = (f'bytes at {k:#x}: {ha[o:o + 16].hex()} ->'
+                   f' {hb[o:o + 16].hex()}')
+        elif len(ra) != len(rb):
+            why = f'{len(ra)} relocations -> {len(rb)}'
+        else:
+            for (oa, ta, xa), (ob, tb, xb) in zip(ra, rb):
+                (sya, da), (syb, db) = target(xa), target(xb)
+                if (oa, ta, da) != (ob, tb, db) or (
+                        sya != syb and not (sya in la and syb in lb)):
+                    why = f'relocation at {oa:#x}: {ta} {xa} -> {tb} {xb}'
+                    break
+                if sya in la:
+                    named.append((sya, syb))
+        pairs += named
+        rows.append((na, nb, why))
+    fwd, bwd, bad = {}, {}, []
+    for p, q in pairs:
+        if fwd.setdefault(p, q) != q or bwd.setdefault(q, p) != p:
+            bad.append((p, q))
+    out = []
+    for na, nb, why in rows:
+        name = na if na == nb else f'{na} -> {nb}'
+        if why:
+            out.append(f'  section differs: {name} ({why})')
+        elif bad:
+            # obj-diff-03: a map not one-to-one still counted the object's
+            # sections as renamed.
+            out.append(f'  section differs: {name} (renamed, the map not'
+                       ' one-to-one)')
+        else:
+            out.append(f'  section renamed: {name}')
+    renamed = sum(p != q for p, q in fwd.items())
+    if bad:
+        out.append(f'  rename map not one-to-one: {bad[:6]}')
+    elif not rows:
+        out.append('  no section differs: the symbol table or the headers do')
+    if not every and len(out) > LIMIT:
+        out = out[:LIMIT] + [f'  ... {len(out) - LIMIT} more']
+    if renamed and not bad:
+        out.append(f'  {renamed} local names renamed, one-to-one')
+    return out
+
+
 def run(argv):
     """The lines to print and the exit status."""
     every, exts, by_proc, show, pos = False, [], False, None, []
+    by_sec = False
     usage = [__doc__.split('\n\n')[1]], 2
     while argv:
         x, argv = argv[0], argv[1:]
@@ -172,6 +332,8 @@ def run(argv):
             every = True
         elif x == '--procs':
             by_proc = True
+        elif x == '--sections':
+            by_sec = True
         elif x in ('--ext', '--show'):
             if not argv:
                 return usage
@@ -208,6 +370,8 @@ def run(argv):
             out.append(f'{what}: {p}')
             if what == 'differs' and by_proc:
                 out += procs(fa[p], fb[p], show, every)
+            if what == 'differs' and by_sec:
+                out += sections(fa[p], fb[p], every)
         if not every and len(ps) > LIMIT:
             out.append(f'{what}: ... {len(ps) - LIMIT} more')
     return out, 1 if diff or oa or ob else 0
@@ -262,6 +426,8 @@ def self_test():
             bad.append(f'a missing directory: {rc} {out}')
     with tempfile.TemporaryDirectory() as td:
         procs_test(td, bad)
+    with tempfile.TemporaryDirectory() as td:
+        sections_test(td, bad)
     for x in bad:
         print('FAIL', x)
     print('self-test', 'FAILED' if bad else 'passed')
@@ -359,6 +525,84 @@ def procs_test(td, bad):
         out, rc = run(args)
         if rc != 2:
             bad.append(f'{args}: {rc} {out}')
+
+
+# --sections' plants, assembled by `as`: cw3's and the session's of findings
+# 2424 and 2425, which the copies of secdiff.py were weighed on.
+GEN = ('\t.section .text..L{x}_info,"ax",@progbits\n.L{x}_info:\n\tret\n'
+       '\t.section .text..L{y}_info,"ax",@progbits\n.L{y}_info:\n\tret\n'
+       '\t.section .text..L{a}_info,"ax",@progbits\n.L{a}_info:\n'
+       '\tjmp .L{t}_info\n'
+       '\t.section .bss..L{z},"aw",@nobits\n.L{z}:\n\t.zero {bss}\n'
+       '\t.section .text.g_info,"ax",@progbits\n\tnop\n\t{g}\n'
+       '\t.globl g_info\n\t.set g_info, .text.g_info\n'
+       '\t.ident "GHC 10.1.{date}"\n')
+GEN3 = ('\t.section .text..L{p}_info,"ax",@progbits\n.L{p}_info:\n\tret\n'
+        '\t.section .text..L{q}_info,"ax",@progbits\n.L{q}_info:\n\tnop\n'
+        '\tret\n\t.section .text.s_info,"ax",@progbits\n\t.globl s_info\n'
+        's_info:\n\tjmp .L{s}_info\n')
+BASE = dict(x='x', y='y', a='a', z='z', t='x', bss=8, g='nop',
+            date='20261028')
+SECTIONS = [
+    # obj-diff-01, form 1 (finding 2424): La's jump moved between two
+    # sections named alike in both builds, read as a rename.
+    ('a jump moved between same-named sections', GEN, BASE, dict(t='y'),
+     ['  section differs: .text..La_info (renamed, the map not one-to-one)',
+      "  rename map not one-to-one: [('.text..Lx_info', '.text..Ly_info')]"]),
+    # obj-diff-01, form 2 (finding 2425): s_info identical in both, its
+    # label's section moved, so s reaches nop;ret against ret.
+    ('a jump of an identical section whose label moved', GEN3,
+     dict(p='x', q='y', s='x'), dict(p='y', q='x'),
+     ['  section differs: .text..Lx_info -> .text..Ly_info (renamed, the map'
+      ' not one-to-one)',
+      '  section differs: .text..Ly_info -> .text..Lx_info (renamed, the map'
+      ' not one-to-one)',
+      "  rename map not one-to-one: [('.text..Lx_info', '.text..Lx_info')]"]),
+    # obj-diff-02: a NOBITS section has no bytes to compare, so its growth
+    # showed nowhere; the .comment's GHC date is masked.
+    ('a .bss grown, the compiler dated apart', GEN, BASE,
+     dict(bss=64, date='20261030'),
+     ['  section differs: .bss..Lz (size 0x8 -> 0x40)']),
+    ('labels renamed one-to-one', GEN, BASE,
+     dict(x='q', y='r', a='b', z='w', t='q'),
+     ['  section renamed: .text..Lx_info -> .text..Lq_info',
+      '  section renamed: .text..Ly_info -> .text..Lr_info',
+      '  section renamed: .text..La_info -> .text..Lb_info',
+      '  section renamed: .bss..Lz -> .bss..Lw',
+      '  4 local names renamed, one-to-one']),
+    ('code changed', GEN, BASE, dict(g='ret'),
+     ['  section differs: .text.g_info (bytes at 0x1: 9090 -> 90c3)']),
+]
+
+
+def sections_test(td, bad):
+    """--sections over objects `as` assembles from the plants, and over two
+    directories, an assembly file among them, through run."""
+    da, db = os.path.join(td, 'a'), os.path.join(td, 'b')
+    os.makedirs(da)
+    os.makedirs(db)
+    for k, (name, gen, pa, pb, want) in enumerate(SECTIONS):
+        got = []
+        for d, params in ((da, pa), (db, dict(pa, **pb))):
+            src = os.path.join(d, f'p{k}.s')
+            with open(src, 'w') as fh:
+                fh.write(gen.format(**params))
+            r = subprocess.run(['as', '-o', os.path.join(d, f'p{k}.o'), src],
+                               capture_output=True, text=True)
+            if r.returncode:
+                bad.append(f'--sections, {name}: as failed: {r.stderr[:200]}')
+                return
+            got.append(os.path.join(d, f'p{k}.o'))
+        out = sections(got[0], got[1], False)
+        if out != want:
+            bad.append(f'--sections, {name}: {out}')
+    out, rc = run(['--sections', '--ext', '.o', '--ext', '.s', da, db])
+    i = out.index('differs: p2.o') if 'differs: p2.o' in out else -1
+    j = out.index('differs: p2.s') if 'differs: p2.s' in out else -1
+    if rc != 1 or i < 0 or j < 0 or out[i + 1:i + 3] != [
+            '  section differs: .bss..Lz (size 0x8 -> 0x40)',
+            'differs: p2.s'] or out[j + 1] != 'differs: p3.o':
+        bad.append(f'--sections through run: {rc} {out}')
 
 
 def main(argv):
