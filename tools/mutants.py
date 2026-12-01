@@ -714,6 +714,32 @@ MUTANTS = [
      '    return out, total > budget\n', '    return out, False\n', ST),
     ('plan-check a read set at its budget flagged', 'plan-check.py',
      '    if total > budget:\n', '    if total >= budget:\n', ST),
+    # plan-check index, item and next (2026-12-01), joined from dist-ghcho's
+    # mkindex.py, item.py and next.py and the other sessions' mkindex.py.
+    # plan-check index: the split entries kept in the main index too.
+    ('plan-check index ignores a split', 'plan-check.py',
+     "                   'plan-rulings.md', lambda n: n not in apart)]\n",
+     "                   'plan-rulings.md', lambda n: True)]\n", ST),
+    # plan-check index: every entry indexed by its head.
+    ('plan-check index ignores the gists', 'plan-check.py',
+     '                                      gists.get(ns[0]) or gist_of(t))\n',
+     '                                      gist_of(t))\n', ST),
+    # plan-check index: "5, 6." no longer an entry, as in dist-ghcho's copy.
+    ('plan-check index reads no merged entry', 'plan-check.py',
+     "ENTRY = re.compile(r' ?(\\d+(?:, \\d+)*)\\. ')\n",
+     "ENTRY = re.compile(r' ?(\\d+)\\. ')\n", ST),
+    # plan-check index: a number in two tiers no longer refused.
+    ('plan-check index writes a number standing twice', 'plan-check.py',
+     '            if n in owners:\n',
+     '            if False:\n', ST),
+    # plan-check-02: the closing ** of "**N.**" breaks the match again.
+    ('plan-check item misses **N.**', 'plan-check.py',
+     "ITEM = r'(?m)^[ \\t]*(?:\\*\\*)?%s\\.(?:\\d+\\.)*(?:\\*\\*)?\\s'\n",
+     "ITEM = r'(?m)^[ \\t]*(?:\\*\\*)?%s\\.(?:\\d+\\.)*\\s'\n", ST),
+    # plan-check next: dist-ghcho's next.py's pattern, a space after the date.
+    ('plan-check next misses a comma after the date', 'plan-check.py',
+     "FINDING = re.compile(r'(?m)^(\\d+)\\. 20\\d\\d-\\d\\d-\\d\\d\\b')\n",
+     "FINDING = re.compile(r'(?m)^(\\d+)\\. 20\\d\\d-\\d\\d-\\d\\d ')\n", ST),
     # pragma-calls (2026-09-30): each watched failing its self-test before
     # it was written down here.
     ('pragma-calls specialisation prefix no longer normalised', 'pragma-calls.py',

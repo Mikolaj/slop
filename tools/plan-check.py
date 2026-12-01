@@ -1,10 +1,17 @@
 #!/usr/bin/env python3
 """Check a register of rulings: references that resolve, amendments readable
 from both sides, quotes that are the user's own words, and the size of what
-a session reads after a compaction.
+a session reads after a compaction. And, for the state files of the method
+~/.claude/main-session-2.md describes, write the index of the register's
+second tier, print a chat item of the session's, and print the next finding
+and chat item numbers.
 
 Usage: python3 tools/plan-check.py RULINGS [OTHER ...] [--transcript JSONL]
                                    [--read FILE]... [--budget CHARS]
+       python3 tools/plan-check.py index [DIR] [--register FILE]...
+                                   [--split LIST INDEX AFTER]...
+       python3 tools/plan-check.py item --transcript JSONL... N...
+       python3 tools/plan-check.py next --transcript JSONL... [--findings FILE]
        python3 tools/plan-check.py --self-test
 
 A register is a Markdown document holding entries "N. text", or "N, M. text"
@@ -41,6 +48,27 @@ together and:
 6. that they hold more than --budget characters (200000 where none is
    given), with the largest of them: files that grow by accretion are
    caught when they are checked, not when a session has read them.
+
+index, run in DIR (the working directory where none is given) after
+an entry moves between the tiers, writes plan-rulings-index.md: a line
+an entry of plan-rulings-done.md, under the entry's heading, its gist from
+plan-src/gists.txt (`N: gist`, a line an entry, written by hand when the entry
+moves; the file may be absent) or else its head, its text to its Words or its
+Status. Each --register FILE is a register read beside plan-rulings.md; each
+--split LIST INDEX AFTER writes the second tier's entries LIST names, a number
+a line, to INDEX in place of plan-rulings-index.md, for reading after AFTER.
+It writes plan-src/all-rulings.md too, the registers and the second tier
+joined, which is the RULINGS a check is given. It refuses, exit 1,
+a number standing in two of the files, a LIST naming a number the second tier
+lacks or another LIST names, and an entry given two gists.
+
+item prints chat item N of the session's replies in the transcripts, from
+the line that opens it ("N.", "N.1." or "**N.**" at a line's start), its last
+two occurrences with their times, the newer last when a session's
+predecessors' transcripts are given before its own; exit 1 where an item
+is found nowhere. next prints the next chat item number, one past the highest
+top-level number the replies open a line with, and, given --findings, the next
+finding number, one past the highest "N. YYYY-MM-DD" opening a line of FILE.
 
 Exit 2: a usage error or a document that cannot be read. That the self-test
 bites is mutants.py's to show.
@@ -188,6 +216,257 @@ def read_set(sizes, budget):
     return out, total > budget
 
 
+# index: the register's second tier, one line an entry.
+
+ENTRY = re.compile(r' ?(\d+(?:, \d+)*)\. ')
+GIST_WIDTH = 260
+
+
+class Refused(Exception):
+    """A usage error: exit 2."""
+
+
+class Inconsistent(Exception):
+    """Registers index refuses to write: exit 1."""
+
+
+def tier(text):
+    """The text before the first heading, and [(heading, [(numbers, text)])]
+    of an unwrapped register."""
+    lines = text.split('\n')
+    first = next((i for i, ln in enumerate(lines) if ln.startswith('## ')),
+                 len(lines))
+    sections, cur = [], None
+    for ln in lines[first:]:
+        if ln.startswith('## '):
+            sections.append((ln, []))
+            cur = None
+            continue
+        m = ENTRY.match(ln)
+        if m:
+            cur = [tuple(int(x) for x in m.group(1).split(', ')), ln]
+            sections[-1][1].append(cur)
+        elif cur is not None:
+            cur[1] += '\n' + ln
+    return '\n'.join(lines[:first]), sections
+
+
+def numbers(sections):
+    return [n for _, es in sections for ns, _ in es for n in ns]
+
+
+def gist_of(text):
+    """An entry's head: its text to its Words or Status, cut at GIST_WIDTH."""
+    t = ENTRY.sub('', flat(text), count=1)
+    for stop in (' Words:', ' Status:'):
+        i = t.find(stop)
+        if i > 0:
+            t = t[:i]
+    if len(t) > GIST_WIDTH:
+        t = t[:GIST_WIDTH].rsplit(' ', 1)[0] + ' ...'
+    return t
+
+
+def read_gists(path):
+    """`N: gist`, a line an entry, written by hand; none where PATH is
+    absent."""
+    out = {}
+    if not os.path.exists(path):
+        return out
+    for ln in open(path, encoding='utf-8'):
+        if ln.strip():
+            n, g = ln.rstrip('\n').split(': ', 1)
+            if int(n) in out:
+                raise Inconsistent(f'{path}: {n} has two gists')
+            out[int(n)] = g
+    return out
+
+
+def index(root, registers, splits):
+    """Write ROOT's index of plan-rulings-done.md, one per split, and
+    plan-src/all-rulings.md; their lines of report."""
+    def read(name):
+        text = open(os.path.join(root, name), encoding='utf-8').read()
+        return common.unwrapped(text)[0]
+    names = ['plan-rulings.md'] + registers
+    texts = [read(n) for n in names]
+    done = read('plan-rulings-done.md')
+    tiers = [tier(t)[1] for t in texts] + [tier(done)[1]]
+    owners = {}
+    for name, secs in zip(names + ['plan-rulings-done.md'], tiers):
+        for n in numbers(secs):
+            if n in owners:
+                raise Inconsistent(f'{n} stands in {owners[n]} and {name}')
+            owners[n] = name
+    ds = tiers[-1]
+    dn = set(numbers(ds))
+    picked = []
+    for lst, _, _ in splits:
+        ns = {int(x) for x in open(os.path.join(root, lst), encoding='utf-8')
+              if x.strip()}
+        if ns - dn:
+            raise Inconsistent(f'{lst} lists {sorted(ns - dn)}, not in'
+                               ' the second tier')
+        for other, prev in picked:
+            if ns & prev:
+                raise Inconsistent(f'{lst} and {other} both list '
+                              f'{sorted(ns & prev)}')
+        picked.append((lst, ns))
+    gists = read_gists(os.path.join(root, 'plan-src', 'gists.txt'))
+    out = []
+    lack = [ns for _, es in ds for ns, _ in es if ns[0] not in gists]
+    stale = sorted(set(gists) - dn)
+    if stale:
+        out.append(f'gists of entries not in the second tier: {stale}')
+
+    def write(path, title, after, pick):
+        lines = ['# ' + title, '',
+                 "One line an entry of the register's second tier, written by"
+                 " ~/slop/tools/plan-check.py's index: read whole"
+                 f' after `{after}`; open the entry in `plan-rulings-done.md`'
+                 ' by its number before acting on what a line touches. Not'
+                 ' edited by hand and not given to wrap80.']
+        for h, es in ds:
+            es = [(ns, t) for ns, t in es if pick(ns[0])]
+            if es:
+                lines += ['', h, '']
+                lines += ['%s. %s' % (', '.join(map(str, ns)),
+                                      gists.get(ns[0]) or gist_of(t))
+                          for ns, t in sorted(es)]
+        text = '\n'.join(lines) + '\n'
+        with open(os.path.join(root, path), 'w', encoding='utf-8') as f:
+            f.write(text)
+        return len(text)
+
+    apart = set().union(*(ns for _, ns in picked)) if picked else set()
+    sizes = [write('plan-rulings-index.md', 'Index of plan-rulings-done.md',
+                   'plan-rulings.md', lambda n: n not in apart)]
+    for (lst, idx, after), (_, ns) in zip(splits, picked):
+        sizes.append(write(idx, 'Index of plan-rulings-done.md: the entries'
+                           f' read with {after}', after,
+                           lambda n, ns=ns: n in ns))
+
+    def body(text):
+        ls = text.split('\n')
+        first = next((i for i, ln in enumerate(ls) if ln.startswith('## ')),
+                     len(ls))
+        return '\n'.join(ls[first:]).rstrip('\n')
+    joined = '\n\n'.join([texts[0].rstrip('\n')] + [body(t) for t in texts[1:]]
+                         + [body(done)]) + '\n'
+    os.makedirs(os.path.join(root, 'plan-src'), exist_ok=True)
+    with open(os.path.join(root, 'plan-src', 'all-rulings.md'), 'w',
+              encoding='utf-8') as f:
+        f.write(joined)
+    out.append(', '.join(f'{n} {len(numbers(s))}'
+                         for n, s in zip(names + ['plan-rulings-done.md'],
+                                         tiers))
+               + f'; {len(lack)} without a gist, indexed by their heads;'
+               f' {len(sizes)} index{"es" if len(sizes) > 1 else ""} written')
+    return out
+
+
+# item and next: the session's own replies.
+
+# plan-check-02: the closing ** of "**N.**" stood between the dot and the
+# space, so that form opened no item.
+ITEM = r'(?m)^[ \t]*(?:\*\*)?%s\.(?:\d+\.)*(?:\*\*)?\s'
+FINDING = re.compile(r'(?m)^(\d+)\. 20\d\d-\d\d-\d\d\b')
+
+
+def replies(paths):
+    """(timestamp, text) of every text block of the assistant's messages,
+    in the transcripts' order."""
+    for p in paths:
+        for line in open(p, encoding='utf-8'):
+            if '"assistant"' not in line:
+                continue
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            if o.get('type') != 'assistant':
+                continue
+            for b in (o.get('message') or {}).get('content') or []:
+                if isinstance(b, dict) and b.get('type') == 'text':
+                    yield o.get('timestamp') or '', b.get('text', '')
+
+
+def items(paths, nums, width=1200):
+    """{N: [the text from item N's first line, each reply that opens it]}."""
+    pats = {n: re.compile(ITEM % re.escape(n)) for n in nums}
+    hits = {n: [] for n in nums}
+    for ts, text in replies(paths):
+        for n, p in pats.items():
+            m = p.search(text)
+            if m:
+                stamp = ts[:16].replace('T', ' ')
+                hits[n].append(f'--- item {n}, reply at {stamp} UTC\n'
+                               + text[m.start():m.start() + width])
+    return hits
+
+
+def next_numbers(paths, findings_path=None):
+    """(the next finding number or None, the next chat item number)."""
+    top = re.compile(ITEM % r'(\d+)')
+    item = max((int(m.group(1)) for _, text in replies(paths)
+                for m in top.finditer(text)), default=0)
+    fin = None
+    if findings_path:
+        ns = [int(x) for x in FINDING.findall(
+            open(findings_path, encoding='utf-8').read())]
+        fin = max(ns, default=0) + 1
+    return fin, item + 1
+
+
+def options(argv, flags):
+    """argv without FLAGS' pairs, and {flag: [values]}."""
+    got = {f: [] for f in flags}
+    rest, i = [], 0
+    while i < len(argv):
+        a = argv[i]
+        if a in flags:
+            k = flags[a]
+            vals = argv[i + 1:i + 1 + k]
+            if len(vals) != k:
+                raise Refused(f'{a} wants {k} argument{"s" if k > 1 else ""}')
+            got[a].append(vals if k > 1 else vals[0])
+            i += 1 + k
+        else:
+            rest.append(a)
+            i += 1
+    return rest, got
+
+
+def subcommand(argv):
+    """Run index, item or next; their exit status."""
+    cmd, argv = argv[0], argv[1:]
+    if cmd == 'index':
+        rest, o = options(argv, {'--register': 1, '--split': 3})
+        if len(rest) > 1:
+            raise Refused('index wants at most one directory')
+        print('\n'.join(index(rest[0] if rest else '.', o['--register'],
+                              o['--split'])))
+        return 0
+    rest, o = options(argv, {'--transcript': 1, '--findings': 1})
+    if not o['--transcript']:
+        raise Refused(f'{cmd} wants --transcript')
+    common.require_readable(o['--transcript'] + o['--findings'])
+    if cmd == 'item':
+        if not rest or not all(x.isdigit() for x in rest):
+            raise Refused('item wants chat item numbers')
+        hits = items(o['--transcript'], rest)
+        for n in rest:
+            print('\n'.join(hits[n][-2:]) if hits[n]
+                  else f'--- item {n}: not found')
+        return 0 if all(hits.values()) else 1
+    if rest or len(o['--findings']) > 1:
+        raise Refused('next wants --transcript and at most one --findings')
+    fin, item = next_numbers(o['--transcript'],
+                             o['--findings'][0] if o['--findings'] else None)
+    print((f'next finding {fin}, ' if fin else '') + f'next chat item {item}')
+    return 0
+
+
 def self_test():
     """A scratch register, a document citing it and a transcript holding each
     form of the user's words, with every finding and missing quote required."""
@@ -255,17 +534,113 @@ def self_test():
     at = read_set([('state.md', 60), ('plan.md', 40)], 100)
     if at != (['read after a compaction: 100 characters, budget 100'], False):
         bad.append(f'FAIL: a read set at its budget gave {at}')
+    bad += self_test_subcommands()
     for b in bad:
         print(b)
     if not bad:
         print('ok:   every finding and missing quote of the scratch register,'
-              ' and the read set\'s budget')
+              ' the read set\'s budget, and index, item and next')
     return 1 if bad else 0
+
+
+def self_test_subcommands():
+    """index over scratch tiers with a split, a merged entry, a gist and
+    an entry without one; its refusals; item and next over a scratch
+    transcript and findings log."""
+    bad = []
+    files = {
+        'plan-rulings.md': '# R\n\nRetired: none.\n\n## Topic\n\n1. Rule one.\n',
+        'plan-rulings-series.md': '# S\n\n## Topic\n\n2. Series rule.\n',
+        'plan-rulings-done.md': (
+            '# D\n\n## Topic\n\n3. Done three.\n   Words: "x". Status: done.\n'
+            '\n4. Done four, the series\'.\n\n## Other\n\n5, 6. Merged five'
+            ' and six. Status: done.\n\n7. Done seven, a long text\nwrapped'
+            ' over two lines. Words: "y".\n'),
+        'plan-src/gists.txt': '3: gist of three\n',
+        'series.txt': '4\n',
+    }
+    want = {
+        'plan-rulings-index.md': [
+            '## Topic', '', '3. gist of three', '', '## Other', '',
+            '5, 6. Merged five and six.',
+            '7. Done seven, a long text wrapped over two lines.'],
+        'series-index.md': ['## Topic', '', "4. Done four, the series'."],
+    }
+    split = ['--split', 'series.txt', 'series-index.md',
+             'plan-rulings-series.md']
+    with tempfile.TemporaryDirectory() as t:
+        def put(fs):
+            for p, text in fs.items():
+                os.makedirs(os.path.dirname(os.path.join(t, p)), exist_ok=True)
+                with open(os.path.join(t, p), 'w') as f:
+                    f.write(text)
+        put(files)
+        try:
+            out = index(t, ['plan-rulings-series.md'], [split[1:]])
+        except (Refused, Inconsistent) as e:
+            out = [f'refused: {e}']
+        for p, lines in want.items():
+            got = open(os.path.join(t, p)).read().split('\n')[4:-1]
+            if got != lines:
+                bad.append(f'FAIL: index wrote {p} as {got}, want {lines}')
+        joined = open(os.path.join(t, 'plan-src', 'all-rulings.md')).read()
+        if [n for n in '1234567' if f'\n{n}' not in joined] != ['6']:
+            bad.append(f'FAIL: all-rulings.md lacks entries: {joined!r}')
+        if not out[-1].startswith('plan-rulings.md 1, plan-rulings-series.md'
+                                  ' 1, plan-rulings-done.md 5; 3 without'):
+            bad.append(f'FAIL: index reported {out}')
+        for change, why in (
+                ({'plan-rulings.md': files['plan-rulings.md'] + '\n3. Again.\n'},
+                 '3 stands in plan-rulings.md and plan-rulings-done.md'),
+                ({'series.txt': '4\n9\n'}, 'series.txt lists [9]'),
+                ({'plan-src/gists.txt': '3: a\n3: b\n'}, 'has two gists')):
+            put(change)
+            try:
+                index(t, ['plan-rulings-series.md'], [split[1:]])
+                bad.append(f'FAIL: index wrote despite "{why}"')
+            except Inconsistent as e:
+                if why not in str(e):
+                    bad.append(f'FAIL: index refused "{e}", want "{why}"')
+            put(files)
+        tr = os.path.join(t, 's.jsonl')
+        replies_ = ['12. **First.**\n   12.1. Sub.', 'Prose 99. not an item.',
+                    '**14.** Bold.\n\n13. Late thirteen.']
+        with open(tr, 'w') as f:
+            for k, text in enumerate(replies_):
+                f.write(json.dumps({
+                    'type': 'assistant', 'timestamp': f'2026-12-01T10:0{k}:00Z',
+                    'message': {'content': [{'type': 'text', 'text': text}]}})
+                    + '\n')
+            f.write(json.dumps({'type': 'user', 'message': {
+                'content': '100. a user line is no item'}}) + '\n')
+        fl = os.path.join(t, 'findings.md')
+        with open(fl, 'w') as f:
+            f.write('1. 2026-11-20 10:1x. Subject: a space after the date.\n\n'
+                    '2. 2026-11-21, a comma.\n')
+        got = next_numbers([tr], fl)
+        if got != (3, 15):
+            bad.append(f'FAIL: next gave {got}, want (3, 15)')
+        hits = items([tr], ['12', '13', '99'])
+        if (len(hits['12']) != 1 or not hits['12'][0].startswith(
+                '--- item 12, reply at 2026-12-01 10:00 UTC\n12. **First.**')
+                or not hits['13'] or hits['13'][0].split('\n')[1]
+                != '13. Late thirteen.' or hits['99']):
+            bad.append(f'FAIL: item gave {hits}')
+    return bad
 
 
 def main(argv):
     if argv == ['--self-test']:
         return self_test()
+    if argv and argv[0] in ('index', 'item', 'next'):
+        try:
+            return subcommand(argv)
+        except Refused as e:
+            print(f'plan-check {argv[0]}: {e}', file=sys.stderr)
+            return 2
+        except Inconsistent as e:
+            print(f'plan-check {argv[0]}: refused: {e}', file=sys.stderr)
+            return 1
     tr = None
     if '--transcript' in argv:
         i = argv.index('--transcript')
