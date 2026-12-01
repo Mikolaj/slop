@@ -9692,6 +9692,32 @@
    "no_audit": "other:fixed-before-the-program-entered-this-tree"
   },
   {
+   "id": "plan-check-03",
+   "program": "plan-check.py",
+   "name": "item printed the first 1200 characters of an item and no more, without saying so, so a long item lost its later sub-items",
+   "family": "quiet-failure",
+   "fix_rev": "self",
+   "trigger": "a reply whose item 20 runs past 1200 characters before item 21",
+   "ok": "item 20 printed whole, to the line before 21.",
+   "bug": "item 20 cut inside its first sub-item, 20.2 not printed",
+   "proved": "ran",
+   "harm": "fired",
+   "discovery": "in-use",
+   "notes": "Met on 2026-12-02 in dist-ghcho: item 9462 printed to the middle of its fourth sub-item, its last four unseen, while the tool's docstring and ~/.claude/main-session-2.md said that item prints a chat item; dist-ghcho's item.py, which item was joined from, had stated its 1200 characters. The self-test's long transcript is a second case and a mutant reproduces the bug.",
+   "plant_cmd": "python3 -c \"import json; t = '20. **Long.**\\n   20.1. ' + 'word ' * 300 + '\\n   20.2. The last of twenty.\\n21. Next.\\n'; open('s.jsonl', 'w').write(json.dumps({'type': 'assistant', 'timestamp': '2026-12-01T11:00:00Z', 'message': {'content': [{'type': 'text', 'text': t}]}}) + '\\n')\"",
+   "invoke": [
+    "item",
+    "--transcript",
+    "{tmp}/s.jsonl",
+    "20"
+   ],
+   "expect_exit": 0,
+   "expect_text": "20.2. The last of twenty.",
+   "expect_absent": "21. Next.",
+   "bug_exit": 0,
+   "bug_absent": "20.2. The last of twenty."
+  },
+  {
    "id": "glab-search-01",
    "program": "glab-search.py",
    "name": "a search asked for one page of a hundred hits, so every hit past the hundredth was lost in silence",

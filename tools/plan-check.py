@@ -62,13 +62,14 @@ joined, which is the RULINGS a check is given. It refuses, exit 1,
 a number standing in two of the files, a LIST naming a number the second tier
 lacks or another LIST names, and an entry given two gists.
 
-item prints chat item N of the session's replies in the transcripts, from
-the line that opens it ("N.", "N.1." or "**N.**" at a line's start), its last
-two occurrences with their times, the newer last when a session's
-predecessors' transcripts are given before its own; exit 1 where an item
-is found nowhere. next prints the next chat item number, one past the highest
-top-level number the replies open a line with, and, given --findings, the next
-finding number, one past the highest "N. YYYY-MM-DD" opening a line of FILE.
+item prints chat item N of the session's replies in the transcripts whole, from
+the line that opens it ("N.", "N.1." or "**N.**" at a line's start) to the next
+line opening a top-level item or the reply's end, its last two occurrences with
+their times, the newer last when a session's predecessors' transcripts are
+given before its own; exit 1 where an item is found nowhere. next prints the
+next chat item number, one past the highest top-level number the replies open a
+line with, and, given --findings, the next finding number, one past the highest
+"N. YYYY-MM-DD" opening a line of FILE.
 
 Exit 2: a usage error or a document that cannot be read. That the self-test
 bites is mutants.py's to show.
@@ -391,8 +392,12 @@ def replies(paths):
                     yield o.get('timestamp') or '', b.get('text', '')
 
 
-def items(paths, nums, width=1200):
-    """{N: [the text from item N's first line, each reply that opens it]}."""
+TOP = re.compile(r'(?m)^(?:\*\*)?\d+\.(?:\*\*)?\s')
+
+
+def items(paths, nums):
+    """{N: [item N whole, from its first line to the next line opening
+    a top-level item or the reply's end, each reply that opens it]}."""
     pats = {n: re.compile(ITEM % re.escape(n)) for n in nums}
     hits = {n: [] for n in nums}
     for ts, text in replies(paths):
@@ -400,8 +405,11 @@ def items(paths, nums, width=1200):
             m = p.search(text)
             if m:
                 stamp = ts[:16].replace('T', ' ')
+                first = text.find('\n', m.start())
+                e = TOP.search(text, first) if first >= 0 else None
                 hits[n].append(f'--- item {n}, reply at {stamp} UTC\n'
-                               + text[m.start():m.start() + width])
+                               + text[m.start():e.start() if e else None]
+                               .rstrip())
     return hits
 
 
@@ -626,6 +634,21 @@ def self_test_subcommands():
                 or not hits['13'] or hits['13'][0].split('\n')[1]
                 != '13. Late thirteen.' or hits['99']):
             bad.append(f'FAIL: item gave {hits}')
+        # plan-check-03: an item was cut at 1200 characters, and a long one
+        # read as whole lost its later sub-items.
+        tr2 = os.path.join(t, 'long.jsonl')
+        long_ = ('20. **Long.**\n   20.1. ' + 'word ' * 300 + '\n```\nat column'
+                 ' zero\n```\n   20.2. The last of twenty.\n21. Next.\n')
+        with open(tr2, 'w') as f:
+            f.write(json.dumps({
+                'type': 'assistant', 'timestamp': '2026-12-01T11:00:00Z',
+                'message': {'content': [{'type': 'text', 'text': long_}]}})
+                + '\n')
+        got = items([tr2], ['20'])['20']
+        if len(got) != 1 or not got[0].endswith(
+                '20.2. The last of twenty.') or '21.' in got[0]:
+            bad.append(f'FAIL: item 20 printed as {got!r:.200}...'
+                       f'{got[0][-80:] if got else ""!r}')
     return bad
 
 

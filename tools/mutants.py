@@ -736,6 +736,10 @@ MUTANTS = [
     ('plan-check item misses **N.**', 'plan-check.py',
      "ITEM = r'(?m)^[ \\t]*(?:\\*\\*)?%s\\.(?:\\d+\\.)*(?:\\*\\*)?\\s'\n",
      "ITEM = r'(?m)^[ \\t]*(?:\\*\\*)?%s\\.(?:\\d+\\.)*\\s'\n", ST),
+    # plan-check-03: an item cut at 1200 characters again.
+    ('plan-check item cut at 1200 characters', 'plan-check.py',
+     "                               + text[m.start():e.start() if e else None]\n",
+     "                               + text[m.start():m.start() + 1200]\n", ST),
     # plan-check next: dist-ghcho's next.py's pattern, a space after the date.
     ('plan-check next misses a comma after the date', 'plan-check.py',
      "FINDING = re.compile(r'(?m)^(\\d+)\\. 20\\d\\d-\\d\\d-\\d\\d\\b')\n",
