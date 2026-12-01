@@ -2264,10 +2264,12 @@ MUTANTS = [
     ('NCG-scale gen dups one loop short', 'NCG-scale/gen.py',
      "loop{k} 0 0\\n' for k in range(1, n + 1))\n",
      "loop{k} 0 0\\n' for k in range(1, n))\n", ST),
-    # NCG-scale's levels: claims at -O0 too, stale, staleh and selfzb at -O0
-    # only, every other shape at -O1 and -O2.
+    # NCG-scale's levels: claims, callsdrop and allocsdrop at -O0 too, stale,
+    # staleh and selfzb at -O0 only, every other shape at -O1 and -O2.
     ('NCG-scale gen claims not at -O0', 'NCG-scale/gen.py',
      "LEVELS = {'claims': (0, 1, 2),", "LEVELS = {'claims': (1, 2),", ST),
+    ('NCG-scale gen callsdrop not at -O0', 'NCG-scale/gen.py',
+     "'callsdrop': (0, 1, 2),", "'callsdrop': (1, 2),", ST),
     ('NCG-scale gen selfzb at -O1 too', 'NCG-scale/gen.py',
      "'selfzb': (0,)}", "'selfzb': (0, 1)}", ST),
     ('NCG-scale gen a shape not at -O2', 'NCG-scale/gen.py',

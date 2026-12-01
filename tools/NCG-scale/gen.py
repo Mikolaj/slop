@@ -17,6 +17,9 @@ sequence, each taking the last's result, each result live to its end; callsN.hs,
 N calls in sequence in one procedure, each value live to the end, so N return
 continuations outside any loop; allocsN.hs, the same with an allocation before
 each call, so N heap checks and N blocks the garbage collector returns to;
+callsdropN.hs and allocsdropN.hs, the two with the result const xN [x1, ...,
+x(N-1)] in place of the sum, so that -O0's binds still capture every earlier
+value while at -O1, which inlines const, none stays live to the end;
 listsN.hs, N loops in sequence over a lazy list, each evaluating its cells
 and their elements, so tag tests and evaluations returning into each loop;
 casesN.hs, an N-way case whose alternatives jump to one join point, kept by
@@ -63,10 +66,12 @@ so that each loop's head is copied into two blocks, the loop's exit run moves
 after one copy, and the other copy ends in a duplicate of that run
 (copyLoopHeads' dupRuns in GHC.CmmToAsm.X86.CodeGen), one a loop.
 
-Every shape is compiled at -O1 and -O2 but stale, staleh and selfzb, and claims,
-stale, staleh and selfzb at -O0: at -O1 and -O2 the base's own cost on claims
-and selfzb is superlinear as well, hiding the scan's, and no allocation
-in stale or staleh reaches the stale test.
+Every shape is compiled at -O1 and -O2 but stale, staleh and selfzb, and
+callsdrop, allocsdrop, claims, stale, staleh and selfzb at -O0: at -O1 and -O2
+the base's own cost on claims and selfzb is superlinear as well, hiding the
+scan's, and no allocation in stale or staleh reaches the stale test; callsdrop
+and allocsdrop compare the levels, their compile growing about as N^2 at -O0 and
+much more slowly at -O1 and -O2.
 
 chain, loops, ccalls and claims are kept byte for byte as first written, so that
 their figures stay comparable with the runs that found a quadratic compile cost
@@ -122,6 +127,22 @@ def allocs(n):
             'g h = do\n  x1 <- h []\n'
             + ''.join(f'  x{k} <- h [x{k - 1}]\n' for k in range(2, n + 1))
             + '  pure (' + ' + '.join(f'x{k}' for k in range(1, n + 1)) + ')\n')
+
+
+def callsdrop(n):
+    return ('module Calls (g) where\n\ng :: (Int -> IO Int) -> IO Int\n'
+            'g h = do\n'
+            + ''.join(f'  x{k} <- h {k}\n' for k in range(1, n + 1))
+            + f'  pure (const x{n} ['
+            + ', '.join(f'x{k}' for k in range(1, n)) + '])\n')
+
+
+def allocsdrop(n):
+    return ('module Allocs (g) where\n\ng :: ([Int] -> IO Int) -> IO Int\n'
+            'g h = do\n  x1 <- h []\n'
+            + ''.join(f'  x{k} <- h [x{k - 1}]\n' for k in range(2, n + 1))
+            + f'  pure (const x{n} ['
+            + ', '.join(f'x{k}' for k in range(1, n)) + '])\n')
 
 
 def lists(n):
@@ -372,7 +393,8 @@ def dups(n):
 
 SHAPES = [('chain', '.hs', chain), ('loops', '.hs', loops),
           ('ccalls', '.hs', ccalls), ('calls', '.hs', calls),
-          ('allocs', '.hs', allocs), ('lists', '.hs', lists),
+          ('allocs', '.hs', allocs), ('callsdrop', '.hs', callsdrop),
+          ('allocsdrop', '.hs', allocsdrop), ('lists', '.hs', lists),
           ('cases', '.hs', cases), ('deadchain', '.cmm', deadchain),
           ('nest', '.cmm', nest), ('carry', '.cmm', carry),
           ('rotate', '.cmm', rotate), ('diamonds', '.cmm', diamonds),
@@ -382,7 +404,9 @@ SHAPES = [('chain', '.hs', chain), ('loops', '.hs', loops),
           ('selfzb', '.hs', selfzb), ('dups', '.hs', dups)]
 
 # The levels a shape is compiled at, where not -O1 and -O2.
-LEVELS = {'claims': (0, 1, 2), 'stale': (0,), 'staleh': (0,), 'selfzb': (0,)}
+LEVELS = {'claims': (0, 1, 2), 'callsdrop': (0, 1, 2),
+          'allocsdrop': (0, 1, 2), 'stale': (0,), 'staleh': (0,),
+          'selfzb': (0,)}
 
 
 def shapes_at(level):
@@ -391,6 +415,7 @@ def shapes_at(level):
 # What each shape grows, one occurrence per unit of N.
 MARKS = {'chain': '{-# UNPACK #-} !Double', 'loops': '| otherwise = loop',
          'ccalls': 'let !a', 'calls': ' <- h ', 'allocs': ' <- h ',
+         'callsdrop': ' <- h ', 'allocsdrop': ' <- h ',
          'lists': ' [] !acc = ', 'cases': ' -> j (', 'deadchain': ' = t',
          'nest': 'if (i', 'carry': ' = a', 'rotate': ' = a',
          'diamonds': 'if (x > y + ', 'claims': '    t = x * ',
@@ -438,8 +463,10 @@ def self_test():
     if shapes_at(1) != every or shapes_at(2) != every:
         bad.append(f'not every shape but stale, staleh and selfzb at -O1 and '
                    f'-O2: {shapes_at(1)}, {shapes_at(2)}')
-    if shapes_at(0) != ['claims', 'stale', 'staleh', 'selfzb']:
-        bad.append(f'not claims, stale, staleh and selfzb at -O0: {shapes_at(0)}')
+    if shapes_at(0) != ['callsdrop', 'allocsdrop', 'claims', 'stale', 'staleh',
+                        'selfzb']:
+        bad.append(f'not callsdrop, allocsdrop, claims, stale, staleh '
+                   f'and selfzb at -O0: {shapes_at(0)}')
     for x in bad:
         print('FAIL', x)
     print('ok   gen.py self-test' if not bad else f'{len(bad)} failed')
