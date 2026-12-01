@@ -94,6 +94,7 @@ STEPS = [
     ('spec-audit self-test', ['python3', '{root}/spec-audit.py', '--self-test']),
     ('src-attrib self-test', ['python3', '{root}/src-attrib.py', '--self-test']),
     ('ticky-diff self-test', ['python3', '{root}/ticky-diff.py', '--self-test']),
+    ('tokdiff self-test', ['python3', '{root}/tokdiff.py', '--self-test']),
     ('workaround-cites self-test', ['python3', '{root}/workaround-cites.py', '--self-test']),
     ('pyflakes', ['bash', '-c',
                   'cd "{root}" && { python3 -m pyflakes --version >/dev/null 2>&1 || { echo "python3 -m pyflakes --version failed, so tools/*.py, tools/NCG-scale/*.py, tools/NCG-battery/*.py and tools/NCG-fuzz/*.py went unlinted"; exit 1; }; } && python3 -m pyflakes *.py NCG-scale/*.py NCG-battery/*.py NCG-fuzz/*.py']),

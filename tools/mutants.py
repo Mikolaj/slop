@@ -1351,6 +1351,28 @@ MUTANTS = [
      "            if m and '\"' not in line[:m.start()]:\n", '            if False:\n', ST),
     ('workaround-cites block comments unread', 'workaround-cites.py',
      '        if i in spans:\n', '        if False:\n', ST),
+    # tokdiff.py (2026-12-01): from ub605's chk/tokdiff.py.
+    # tokdiff-01: the prototype's figures, digits alone, so x1.4115, -O1 and
+    # T3294 changed unseen.
+    ('tokdiff figures read as digits alone', 'tokdiff.py',
+     'WORD = re.compile(r\'[^\\s()\\[\\]{}<>"`,;:]*\\d[^\\s()\\[\\]{}<>"`,;:]*\')\n',
+     "WORD = re.compile(r'(?<![\\w.])-?\\d[\\d.,]*\\d|(?<![\\w.])\\d(?![\\w])')\n", ST),
+    # tokdiff: a hash without a letter, so 1234567 reads as one.
+    ('tokdiff a number of seven digits a hash', 'tokdiff.py',
+     "HASH = re.compile(r'(?=[0-9a-f]*\\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}')\n",
+     "HASH = re.compile(r'[0-9a-f]{7,40}')\n", ST),
+    # tokdiff: a backticked span left in the text, its figures counted again.
+    ('tokdiff backticks counted twice', 'tokdiff.py',
+     "    text = BACKTICK.sub(' ', text)\n",
+     '', ST),
+    # tokdiff: a file one side lacks passed over (the prototype crashed on it).
+    ('tokdiff a file one side lacks skipped', 'tokdiff.py',
+     '            out.append(f\'== {name}: only in {"OLD" if ha else "NEW"}\')\n            differ += 1\n',
+     '', ST),
+    # tokdiff: 1.8's and 1.8 counted apart.
+    ('tokdiff a possessive a figure of its own', 'tokdiff.py',
+     '        w = re.sub(r"\'s$", \'\', m).rstrip(\'.!?\\\'\').lstrip(\'\\\'\')\n',
+     "        w = m.rstrip('.!?\\'').lstrip('\\'')\n", ST),
     # glab-search.py (2026-12-01): its paging, quoting and union.
     # glab-search-01: one page of a hundred kept, as in the writers' search.sh,
     # so "big" loses its third page.
