@@ -138,3 +138,19 @@ sinms.c
 stub.c
 compiler/CodeGen.Platform.h
 testsuite/tests/regalloc/regalloc_unit_tests.hs
+
+# Names in the records of GHC #28260 to #28266 (the docs/ghc-issue-*.md files
+# whose headers name them), never files of ~/slop: their reproducers, written
+# into the reader's own scratch directory from the issues' text, a program
+# of GHC's testsuite, and files of GHC's tree that the bodies name beside their
+# links.
+Lay.hs
+Sp.hs
+T14619.hs
+Tag.hs
+U.hs
+docs/users_guide/debug-info.rst
+docs/users_guide/phases.rst
+rts/Libdw.c
+rts/include/stg/MachRegs/ppc.h
+rts/include/stg/MachRegs/x86.h
