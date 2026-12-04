@@ -9677,6 +9677,33 @@
    "no_audit": "other:fixed-before-the-program-entered-this-tree"
   },
   {
+   "id": "codeonly-03",
+   "program": "codeonly.py",
+   "name": "a .h file of Haskell that CPP includes was read with C's comments, so a change to its -- comments was called code",
+   "family": "other:proxy-for-property",
+   "fix_rev": "self",
+   "trigger": "a .h file holding a Haskell type signature, `f :: Int`, whose -- comment changes, as GHC's compiler/CodeGen.Platform.h",
+   "ok": "the file is comments, exit 0",
+   "bug": "the file is code, exit 1",
+   "proved": "ran",
+   "harm": "fired",
+   "discovery": "in-use",
+   "notes": "2026-12-04, dist-ghcho's fold of ruling 710: codeonly.py from GHC's master 56abdcf4b1 to wip/ncg-notes called compiler/CodeGen.Platform.h code, as at the branch's earlier tips, where the branch changes only -- comments of that file. The self-test's case P.h is the case, Q.h the control that a Cmm import alone leaves a header C, and a mutant reproduces the bug.",
+   "plant_cmd": "git init -q r && cd r && printf 'import M\\nf :: Int\\n-- c one\\nf = 1\\n' > P.h && git add P.h && git -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -qm a && printf 'import M\\nf :: Int\\n-- c TWO\\nf = 1\\n' > P.h && git -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -qam b",
+   "invoke": [
+    "-C",
+    "{tmp}/r",
+    "HEAD~1",
+    "HEAD"
+   ],
+   "expect_exit": 0,
+   "expect_text": "comments  P.h",
+   "bug_exit": 1,
+   "bug_text": [
+    "code      P.h"
+   ]
+  },
+  {
    "id": "plan-check-02",
    "program": "plan-check.py",
    "name": "an item opened as \"**N.**\" was not found, the closing ** standing between the dot and the space",

@@ -27,9 +27,11 @@ follow nor precede an operator's symbol, so `-->` and `|--` stay code, with
 {-# #-} pragmas, string literals and character literals kept as code,
 a string ending at its line's end unless a gap continues it, so that a stray
 quote, as an Alex escape \" is, loses step for one line and not for the rest
-of the file, and a prime after a name read as part of it; C's and Cmm's (.c,
-.h, .cmm) /* */ and //, outside string and character literals; and
-cabal's (.cabal, .cabal.in, cabal.project*) whole-line --.
+of the file, and a prime after a name read as part of it, and so is a .h
+file holding Haskell for CPP to include, as GHC's compiler/CodeGen.Platform.h
+does, known by a line that opens with a type signature, `name :: `; C's
+and Cmm's (.c, .h, .cmm) /* */ and //, outside string and character
+literals; and cabal's (.cabal, .cabal.in, cabal.project*) whole-line --.
 
 Given two ranges, the commits of each are paired by position and every pair's
 two trees are compared, each line prefixed with the pair's number; the ranges
@@ -53,6 +55,8 @@ import common  # noqa: E402
 
 HASKELL = ('.hs', '.hs-boot', '.hsc', '.y', '.x')
 C_LIKE = ('.c', '.h', '.cmm')
+# A line of Haskell that no C or Cmm header has: a type signature.
+HASKELL_SIG = re.compile(r"^[a-z_][A-Za-z0-9_']* +:: ", re.M)
 DOC = ('.md', '.rst', '.txt', '.adoc')
 SYM = set('!#$%&*+./<=>?@\\^|-~:')
 # A character literal: an escape (\', \\, \n, \x41, \SOH, \^A) or one
@@ -168,9 +172,13 @@ def strip_cabal(s):
                      if not l.lstrip().startswith('--'))
 
 
-def reader(path):
+def reader(path, a='', b=''):
+    """The comment stripper for PATH, A and B its two texts."""
     base = os.path.basename(path)
     if path.endswith(HASKELL):
+        return strip_haskell
+    if path.endswith('.h') and (HASKELL_SIG.search(a) or
+                                HASKELL_SIG.search(b)):
         return strip_haskell
     if path.endswith(C_LIKE):
         return strip_c
@@ -193,7 +201,7 @@ def kind(path, a, b):
         return 'unread'
     if a is None or b is None:
         return 'added' if a is None else 'deleted'
-    strip = reader(path)
+    strip = reader(path, a, b)
     if strip is None or '\x00' in a or '\x00' in b:
         return 'unread'
     try:
@@ -311,6 +319,13 @@ CASES = [
     # codeonly-01: a // inside a C string was taken for a comment.
     ('y.c', 'const char *s = "a//b";\n', 'const char *s = "a//c";\n', 'code'),
     ('z.cmm', "w = 'a'; // c\n", "w = 'b'; // c\n", 'code'),
+    # codeonly-03: a .h file of Haskell that CPP includes, as GHC's
+    # compiler/CodeGen.Platform.h, read as C, so its -- comments were code.
+    ('P.h', 'import M\nf :: Int\n-- c one\nf = 1\n',
+     'import M\nf :: Int\n-- c TWO\nf = 1\n', 'comments'),
+    # A C or Cmm header with a Cmm import and no signature stays C.
+    ('Q.h', 'import CLOSURE stg_x;\n// c one\n',
+     'import CLOSURE stg_x;\n// c TWO\n', 'comments'),
     ('p.cabal', '-- c one\nname: p\n', '-- c two\nname: p\n', 'comments'),
     ('q.cabal', 'name: p\n', 'name: q\n', 'code'),
     ('g.cabal.in', '-- c @X@\nname: g\n', '-- d @X@\nname: g\n', 'comments'),

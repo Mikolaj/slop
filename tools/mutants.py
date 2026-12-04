@@ -2409,6 +2409,11 @@ MUTANTS = [
     ('codeonly layout read as code', 'codeonly.py',
      "        return 'layout'\n",
      "        return 'code'\n", ST),
+    # codeonly-03: a .h file of Haskell read as C again, so P.h's -- comment
+    # reads as code.
+    ('codeonly a Haskell header read as C', 'codeonly.py',
+     "    if path.endswith('.h') and (HASKELL_SIG.search(a) or\n",
+     "    if False and (HASKELL_SIG.search(a) or\n", ST),
     # commit-wrap.py (2026-12-01): from r529's wrapbody.py.
     # commit-wrap-01: the prototype's trailer block, an Assisted-by line alone.
     ('commit-wrap trailers are Assisted-by alone', 'commit-wrap.py',
