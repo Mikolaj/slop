@@ -37,7 +37,9 @@ and nothing then says so. Cite a text anchor instead, or, where the sentence
 describes a past tree, a permalink pinned to it. Line numbers are refused
 since 2026-10-21, by when citations had slid in both repositories that used
 them with every pass green. In fenced code a file and line is text the
-document quotes, a compiler's diagnostic most often, and passes.
+document quotes, a compiler's diagnostic most often, and passes; so does
+a file, line and column anywhere, `File.hs:7:5`, a source position as
+a compiler or a program prints it.
 
 A `/.../` component in a cited path is treated as a wildcard (the document
 uses it to abbreviate long paths).
@@ -195,8 +197,11 @@ FOREIGN_RUN = dict(FOREIGN)
 # other.
 CITED_FILE = (r"(\.?[A-Za-z][A-Za-z0-9_./-]*"
               r"\.(?:hs|ts|py|c|h|cabal|mjs|html|md|txt|yaml|yml|json|sh)|Makefile)")
+# A column after the line, `R.hs:7:5`, makes a quoted source position, not
+# a citation (check-plan-citations-25); the lookahead's digit keeps the
+# number from backtracking to a shorter prefix that a column does not follow.
 CITE_RE = re.compile(
-    r"`?" + CITED_FILE + r":(\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*)")
+    r"`?" + CITED_FILE + r":(\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*)(?!\d|:\d)")
 # The anchor form, in either delimiter: backticks, inside which an @ is text
 # like any other (check-plan-citations-22), or haddock's @ signs, between
 # which it cannot be. The first character after the colon excludes a digit,

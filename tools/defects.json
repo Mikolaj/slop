@@ -7907,6 +7907,29 @@
    "bug_text": "the link text is not the end of its URL"
   },
   {
+   "id": "check-plan-citations-25",
+   "program": "check-plan-citations.py",
+   "name": "a file, line and column quoted in an inline code span, a source position a compiler or a program prints, was refused as a citation by line number: only fenced code was read as quoted text",
+   "family": "scan-for-parse",
+   "fix_rev": "self",
+   "trigger": "an inline span quoting a ticky counter's name `ds_tHL (T) at R.hs:7:5 in ds`, beside a citation `R.hs:5`",
+   "ok": "FAIL R.hs:5 --- LINE-NUMBER alone, exit 1",
+   "bug": "FAIL R.hs:7 --- LINE-NUMBER as well, exit 1",
+   "proved": "ran",
+   "harm": "fired",
+   "discovery": "in-use",
+   "notes": "Fired 2026-12-06 on an unfiled GHC issue draft, which quotes the counter names `ds_tHL (T) at T.hs:7:5 in ds` and, from the users' guide, `u10_s98c (Main) at nofib/spectral/simple/Main.hs:677:1 in u10`. A line number followed by a column now passes wherever it stands; a line number alone is still refused.",
+   "plant_cmd": "git init -q . && printf 'x = 1\\n' > R.hs && printf 'See `R.hs:5` and the counter `ds_tHL (T) at R.hs:7:5 in ds`.\\n' > d.md",
+   "invoke": [
+    "d.md"
+   ],
+   "expect_exit": 1,
+   "expect_text": "R.hs:5 --- LINE-NUMBER",
+   "expect_absent": "R.hs:7",
+   "bug_exit": 1,
+   "bug_text": "R.hs:7 --- LINE-NUMBER"
+  },
+  {
    "id": "check-doc-examples-10",
    "program": "check-doc-examples.py",
    "name": "the pattern for a data declaration's constructors ran its lazy `.*?=` past a declaration with no `=`, a GADT's, to the next `=` anywhere, so capitalised names in a later definition were taken for the document's own and never checked",
