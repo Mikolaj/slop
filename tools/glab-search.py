@@ -16,6 +16,11 @@ credential is used, and nothing of it is printed.
 
 A term finding more than 5000 of either kind is refused, to be narrowed.
 
+GitLab matched a hyphenated flag only whole: on 2026-12-06 `finfo-table-map`
+found https://gitlab.haskell.org/ghc/ghc/-/work_items/25269, whose title says
+`-finfo-table-map`, and `info-table-map` did not. So give a flag by its whole
+name less its dash, a TERM beginning with `-` being taken for an option.
+
 Exit 0 when the searches ran, found or not, 2 on a usage error, a request
 glab refused, its message printed, or a term refused.
 """
