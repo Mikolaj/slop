@@ -2427,6 +2427,10 @@ MUTANTS = [
     ('commit-wrap a continued trailer is body', 'commit-wrap.py',
      "        TRAILER.match(ln) or ln[:1] in (' ', '\\t') for ln in lines[1:])\n",
      '        TRAILER.match(ln) for ln in lines[1:])\n', ST),
+    # commit-wrap-02: --check compared the whole file, blank lines included.
+    ('commit-wrap --check counts blank lines', 'commit-wrap.py',
+     '                if n:\n',
+     '                if new != old:\n', ST),
     # commit-wrap: --check exits 0 on a body off the fixed point.
     ('commit-wrap --check passes everything', 'commit-wrap.py',
      '                    bad = 1\n',

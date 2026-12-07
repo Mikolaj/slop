@@ -18,9 +18,10 @@ as it was.
 
 The message is read from FILE, or from stdin with none, and printed. With -i
 each FILE is rewritten in place and its count of changed body lines printed;
-with --check each FILE whose body is not at the fixed point is named, and the
-exit is 1 if any is. Exit 2 when wrap80 cannot run, or a message is empty
-or has no blank line after its subject.
+with --check each FILE whose body is not at the fixed point is named, extra
+blank lines after the subject or at the end not counted, and the exit is 1 if
+any is. Exit 2 when wrap80 cannot run, or a message is empty or has no blank
+line after its subject.
 """
 
 import difflib
@@ -98,7 +99,7 @@ def main(argv):
                         h.write(new)
                 print(f'{f}: {n} body lines changed')
             elif mode == '--check':
-                if new != old:
+                if n:
                     print(f'{f}: {n} body lines not at the fixed point')
                     bad = 1
             else:
@@ -165,6 +166,12 @@ def self_test():
         rc3 = main(['--check', f])
         if (rc1, rc2, rc3) != (1, 0, 0) or open(f).read() != cases[0][2]:
             failures.append(f'--check, -i, --check exited {rc1}, {rc2}, {rc3}')
+        # commit-wrap-02: a body at the fixed point failed --check where an
+        # extra blank line ended the file, as git log --format=%B prints.
+        with open(f, 'a') as h:
+            h.write('\n')
+        if main(['--check', f]) != 0:
+            failures.append('--check named a body at the fixed point')
     for f in failures:
         print('FAIL ' + f)
     print(f'commit-wrap self-test: {len(failures)} failures')

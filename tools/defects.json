@@ -9856,6 +9856,29 @@
    "notes": "Met in dist-ghcho's cw1/secdiff.py and secdiff-strict.py (cw3's S4): ghc-rb against ghc-t504 gave Common.o four inconsistent pairs and 119 sections counted renamed; no figure of finding 2423 moved. The self-test's first two plants are the case and a mutant reproduces the bug.",
    "fix_rev": "250aaec",
    "no_audit": "other:fixed-before-the-program-entered-this-tree"
+  },
+  {
+   "id": "commit-wrap-02",
+   "program": "commit-wrap.py",
+   "name": "--check named a message whose body is at the fixed point, with \"0 body lines not at the fixed point\" and exit 1, where extra blank lines after its subject or at its end differed",
+   "family": "two-spellings",
+   "fix_rev": "self",
+   "trigger": "a message as `git log -1 --format=%B` prints it, ending in an extra blank line",
+   "ok": "exit 0, the file not named",
+   "bug": "\"0 body lines not at the fixed point\", exit 1",
+   "proved": "ran",
+   "harm": "fired",
+   "discovery": "in-use",
+   "notes": "Met on 2026-12-07 in dist-ghcho (finding 2698): the messages of the folded commits f38c8c1af4, 0daa1d29fb and 64767f3b20, and of 488063c48f, failed as `git log` printed them and passed as `git cat-file commit` gives them. main compared the whole file with wrap's result, which strips trailing blank lines, where the docstring names a file whose body is off the fixed point. The self-test's trailing-blank-line message is a second case and a mutant reproduces the bug.",
+   "plant_cmd": "python3 -c \"open('m.txt', 'w').write('S\\n\\nA short body.\\n\\nAssisted-by: Claude Opus 5.5\\n\\n')\"",
+   "invoke": [
+    "--check",
+    "{tmp}/m.txt"
+   ],
+   "expect_exit": 0,
+   "expect_absent": "not at the fixed point",
+   "bug_exit": 1,
+   "bug_text": "0 body lines not at the fixed point"
   }
  ]
 }
