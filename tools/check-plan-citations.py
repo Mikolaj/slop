@@ -880,10 +880,12 @@ def self_test():
             expect("a commit on origin/HEAD is published", p.returncode, 0)
             contains("a commit on origin/HEAD is published", p.stdout,
                      "ok   src/N.hs#L1 @")
-            # A module's name as a link text names the cited file, its dots
-            # no path (check-plan-citations-24); a file and line in fenced
-            # code is quoted text, beside one in prose, which is refused
-            # (check-plan-citations-23).
+            # A module's name as a link text names the cited file, its
+            # dots no path (check-plan-citations-24); a file and line in
+            # fenced code is quoted text, beside one in prose, which is
+            # refused (check-plan-citations-23). The fenced line is a
+            # grep -n hit, without the column that would pass it anywhere
+            # (check-plan-citations-25).
             os.makedirs("mods/M")
             common.scratch_repo("mods")
             mgit = functools.partial(git, "-C", "mods")
@@ -908,7 +910,7 @@ def self_test():
                 bad.append("a module's name as a link text: taken for a"
                            " path")
             open("mods/fence.md", "w").write(
-                "See `M/N.hs:1`.\n\n```\nM/K.hs:1:8: warning\n```\n")
+                "See `M/N.hs:1`.\n\n```\nM/K.hs:1:module M.K where\n```\n")
             p = run("fence.md", cwd="mods")
             expect("a line number in fenced code", p.returncode, 1)
             contains("a line number in fenced code", p.stdout,
