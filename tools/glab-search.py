@@ -22,7 +22,8 @@ found https://gitlab.haskell.org/ghc/ghc/-/work_items/25269, whose title says
 name less its dash, a TERM beginning with `-` being taken for an option.
 
 Exit 0 when the searches ran, found or not, 2 on a usage error, a request
-glab refused, its message printed, or a term refused.
+glab refused or answered with anything but JSON, its message or answer
+printed, or a term refused.
 """
 
 import json
@@ -48,7 +49,10 @@ def glab(hostname, path):
         raise Refused(f'glab: {e}')
     if r.returncode != 0:
         raise Refused(f'glab api {path}: {r.stderr.strip()[:300]}')
-    return json.loads(r.stdout or '[]')
+    try:
+        return json.loads(r.stdout or '[]')
+    except json.JSONDecodeError:
+        raise Refused(f'glab api {path}: not JSON: {r.stdout.strip()[:300]}')
 
 
 def search(project, term, kind, get):
@@ -163,6 +167,19 @@ def self_test():
         failures.append('an endless search not refused')
     except Refused:
         pass
+    # glab-search-02: glab api exiting 0 with a reply that is not JSON.
+    real = subprocess.run
+    subprocess.run = lambda *a, **k: subprocess.CompletedProcess(
+        a, 0, '<html>busy</html>\n', '')
+    try:
+        glab('h', 'p')
+        failures.append('a reply that is not JSON taken')
+    except Refused:
+        pass
+    except Exception as e:
+        failures.append(f'a reply that is not JSON: {type(e).__name__}')
+    finally:
+        subprocess.run = real
     for f in failures:
         print('FAIL ' + f)
     print(f'glab-search self-test: {len(failures)} failures')

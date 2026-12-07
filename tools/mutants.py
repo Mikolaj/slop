@@ -1395,6 +1395,10 @@ MUTANTS = [
     ('glab-search an endless search runs on', 'glab-search.py',
      '    raise Refused(f\'"{term}" finds over {MAX_PAGES * PER_PAGE} {kind}:\'\n',
      '    return hits\n    raise Refused(f\'"{term}" finds over {MAX_PAGES * PER_PAGE} {kind}:\'\n', ST),
+    # glab-search-02: a reply that is not JSON parsed unguarded.
+    ('glab-search a reply not JSON parsed unguarded', 'glab-search.py',
+     '    except json.JSONDecodeError:\n',
+     '    except ():\n', ST),
     # hascallstack (2026-10-08): each watched failing its self-test before
     # it was written down here.
     ('hascallstack contract wording ignored', 'hascallstack.py',

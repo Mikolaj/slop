@@ -9879,6 +9879,31 @@
    "expect_absent": "not at the fixed point",
    "bug_exit": 1,
    "bug_text": "0 body lines not at the fixed point"
+  },
+  {
+   "id": "glab-search-02",
+   "program": "glab-search.py",
+   "name": "a reply of glab api's that was not JSON, glab exiting 0, ended the search in a traceback, where the docstring promises exit 2 with the message printed",
+   "family": "unverified-state",
+   "fix_rev": "self",
+   "trigger": "glab api exiting 0 with a body that is not JSON",
+   "ok": "exit 2, the request and the head of the reply printed",
+   "bug": "a JSONDecodeError traceback, exit 1",
+   "proved": "ran",
+   "harm": "fired",
+   "discovery": "in-use",
+   "notes": "Met on 2026-12-07 in dist-ghcho (chat item 10411): a search for sec_offset, exprloc and debug_abbrev ended in json.decoder.JSONDecodeError at line 1 column 1 with glab's exit 0, what glab printed not kept. The case's glab is a script printing a line of HTML. The self-test's fake reply is a second case and a mutant reproduces the bug.",
+   "plant_cmd": "mkdir -p bin && printf '#!/bin/sh\\necho \"<html>busy</html>\"\\n' > bin/glab && chmod +x bin/glab",
+   "env": {
+    "PATH": "{tmp}/bin:/usr/bin:/bin"
+   },
+   "invoke": [
+    "sec_offset"
+   ],
+   "expect_exit": 2,
+   "expect_text": "not JSON",
+   "bug_exit": 1,
+   "bug_text": "JSONDecodeError"
   }
  ]
 }
