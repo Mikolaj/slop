@@ -154,3 +154,17 @@ docs/users_guide/phases.rst
 rts/Libdw.c
 rts/include/stg/MachRegs/ppc.h
 rts/include/stg/MachRegs/x86.h
+
+# Names in the GHC issue drafts and comment drafts staged in docs/ before
+# their filing, never files of ~/slop: files of GHC's tree that the bodies
+# name beside their links, by the short names GHC's own comments use, and the
+# C files of their reproducers, written into the reader's own scratch
+# directory from the issues' text.
+CodeGen.Platform.h
+MachRegs.h
+MachRegs/arm64.h
+MachRegs/x86.h
+X86_64.hs
+c.c
+ext1.c
+x86.h
