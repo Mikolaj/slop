@@ -8054,20 +8054,7 @@
    "ok": "the cell counted again, a new line appended: `1 cells counted into`, exit 2 where it fails again",
    "bug": "`all 1 cells of C.txt are in O.tsv`, exit 0, nothing counted",
    "notes": "Found 2026-10-19 by a /code-review finder, who ran it. read takes a cell's last line in a file, so the failure line a retry supersedes is not counted as well.",
-   "plant_cmd": "printf 'Dynamic/fold/small/dense 100 - - 8 - -\\n' > F.txt && cp F.txt S.txt && printf 'Dynamic/fold/small/dense/boxed\\n' > C.txt && printf 'forced\\tDynamic/fold/small/dense/boxed\\t200000\\t-\\t-\\t-\\t2\\tperf failed\\n' > O.tsv",
-   "invoke": [
-    "count",
-    "/bin/false",
-    "/bin/false",
-    "{tmp}/F.txt",
-    "{tmp}/S.txt",
-    "{tmp}/C.txt",
-    "{tmp}/O.tsv"
-   ],
-   "expect_exit": 2,
-   "expect_text": "1 cells counted into",
-   "bug_exit": 0,
-   "bug_text": "all 1 cells of",
+   "no_audit": "program-retired",
    "fix_in": {
     "repo": "horde-ad",
     "branch": "post-inlining-catalogue",
@@ -9642,6 +9629,34 @@
    "discovery": "in-use",
    "notes": "2026-11-24: the rebuild launched at 02:57 on for-review-master 98a1ba29d9 failed fr00 at 04:28 and fr01 at 05:36 so; the session's labels had been accepted by its own check of that failure, run by hand after label.py's battery (c01, c11, c12, the tip variants), which the rebuild had no way to run. The planted chain the case runs on is the self-test's.",
    "no_audit": "other:the-planted-chain-lives-in-the-tools-own-self-test"
+  },
+  {
+   "id": "NCG-battery-22",
+   "program": "NCG-battery/a2tcells.py",
+   "name": "count, and census through it, given a BIN that does not exist raised FileNotFoundError out of subprocess.run, a traceback and exit 1, where the docstring promises exit 2 for an input missing or unreadable; so did count --cells given an OUT whose directory does not exist, at its OUT.names",
+   "family": "unverified-state",
+   "fix_rev": "self",
+   "trigger": "count 2 NOBIN FORCED SUMMED OUT, NOBIN a path with no file",
+   "ok": "the error's one line, naming NOBIN, and exit 2",
+   "bug": "a traceback ending in FileNotFoundError naming NOBIN, exit 1",
+   "proved": "ran",
+   "harm": "latent",
+   "discovery": "review",
+   "notes": "Found 2026-12-09 by agent ret3's pass over a2tcells.py's error paths, after census.py's retirement; count at db48eba raises the same. The OUT.names half is in code first committed with the fix, so the case plants only the missing BIN.",
+   "plant_cmd": "printf 'Dynamic/fold/small/dense 100 - - 8 - -\\n' > F.txt && cp F.txt S.txt",
+   "invoke": [
+    "count",
+    "2",
+    "{tmp}/NOBIN",
+    "{tmp}/F.txt",
+    "{tmp}/S.txt",
+    "{tmp}/O.tsv"
+   ],
+   "expect_exit": 2,
+   "expect_text": "NOBIN",
+   "expect_absent": "Traceback",
+   "bug_exit": 1,
+   "bug_text": "FileNotFoundError"
   },
   {
    "id": "plan-check-01",

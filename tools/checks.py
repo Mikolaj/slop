@@ -40,7 +40,6 @@ STEPS = [
     ('box-audit self-test', ['python3', '{root}/box-audit.py', '--self-test']),
     ('cachegrind-per-call self-test', ['python3', '{root}/cachegrind-per-call.py', '--self-test']),
     ('captured-unbox self-test', ['python3', '{root}/captured-unbox.py', '--self-test']),
-    ('census self-test', ['python3', '{root}/census.py', '--self-test']),
     ('cg-read self-test', ['python3', '{root}/cg-read.py', '--self-test']),
     ('check-doc-examples self-test', ['python3', '{root}/check-doc-examples.py', '--self-test'], '{root}/../horde-ad'),
     ('check-doc-refs self-test', ['python3', '{root}/check-doc-refs.py', '--self-test'], '{root}/../horde-ad'),

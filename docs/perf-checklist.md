@@ -1083,11 +1083,11 @@ are in its docstring: read it before the first run.
 - `tools/row-core.py`: which rows of orthotope's specialisation benchmark have
   Core that differs between two builds, the rows left `same` serving
   as controls.
-- `tools/census.py`: the instruction census over the cells of orthotope's
-  specialisation benchmark that moved between two builds, counted
-  with `perf-per-call.py`, resuming where an earlier count stopped,
-  over `--cpus` lanes, one a CPU (give CPUs on separate cores), and grouped
-  by its own `read`.
+- `tools/NCG-battery/a2tcells.py`'s `rows`, `census` and `read`: the instruction
+  census over the cells of orthotope's specialisation benchmark that moved
+  between two builds, counted in-process by the benchmark itself, resuming where
+  an earlier count stopped, over lanes, one a CPU (give CPUs on separate cores),
+  and grouped by `read`.
 - `tools/pragma-calls.py`: whether removing a diff's pragmas changed the Core,
   DEAD or MOVED per module, which does not make a pragma removable: P's rule
   on removing keeps it; with `--inline`, each INLINE target CALLED, COPIED
