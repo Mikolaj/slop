@@ -9768,6 +9768,32 @@
    "bug_absent": "20.2. The last of twenty."
   },
   {
+   "id": "plan-check-04",
+   "program": "plan-check.py",
+   "name": "next read only findings numbered N, so for a log numbering them S.N it printed next finding 1, an answer and not a refusal",
+   "family": "quiet-failure",
+   "fix_rev": "self",
+   "trigger": "next --findings on a log whose entries open 1516.549. 2026-11-20 and 1517.1. 2026-12-09",
+   "ok": "next finding 1517.2",
+   "bug": "next finding 1, exit 0",
+   "proved": "ran",
+   "harm": "fired",
+   "discovery": "in-use",
+   "notes": "Met on 2026-12-09 in dist-m535, whose logs number findings S.N, section 1516 from 2026-10-18 to 2026-11-20 and a section for each later day, while ~/.claude/main-session-2.md says to take the next finding number from next; the session that met it had the right number from the log itself. The self-test's sectioned log is a second case, which a mutant dropping the sectioned reading fails.",
+   "plant_cmd": "python3 -c \"import json; open('s.jsonl', 'w').write(json.dumps({'type': 'assistant', 'timestamp': '2026-12-09T10:00:00Z', 'message': {'content': [{'type': 'text', 'text': '5. One.'}]}}) + '\\n'); open('f.md', 'w').write('1516.549. 2026-11-20, 18:1x. A.\\n\\n1517.1. 2026-12-09, 11:3x. B.\\n')\"",
+   "invoke": [
+    "next",
+    "--transcript",
+    "{tmp}/s.jsonl",
+    "--findings",
+    "{tmp}/f.md"
+   ],
+   "expect_exit": 0,
+   "expect_text": "next finding 1517.2, next chat item 6",
+   "bug_exit": 0,
+   "bug_text": "next finding 1, next chat item 6"
+  },
+  {
    "id": "glab-search-01",
    "program": "glab-search.py",
    "name": "a search asked for one page of a hundred hits, so every hit past the hundredth was lost in silence",

@@ -69,7 +69,9 @@ their times, the newer last when a session's predecessors' transcripts are
 given before its own; exit 1 where an item is found nowhere. next prints the
 next chat item number, one past the highest top-level number the replies open a
 line with, and, given --findings, the next finding number, one past the highest
-"N. YYYY-MM-DD" opening a line of FILE.
+"N. YYYY-MM-DD" opening a line of FILE, or, where FILE numbers its findings
+within sections, "S.N. YYYY-MM-DD", S.N with N one past the highest of the
+highest section; opening a new section is the caller's.
 
 Exit 2: a usage error or a document that cannot be read. That the self-test
 bites is mutants.py's to show.
@@ -371,7 +373,9 @@ def index(root, registers, splits):
 # plan-check-02: the closing ** of "**N.**" stood between the dot and the
 # space, so that form opened no item.
 ITEM = r'(?m)^[ \t]*(?:\*\*)?%s\.(?:\d+\.)*(?:\*\*)?\s'
-FINDING = re.compile(r'(?m)^(\d+)\. 20\d\d-\d\d-\d\d\b')
+# plan-check-04: only "N." was read, so a log numbering its findings S.N gave
+# next finding 1.
+FINDING = re.compile(r'(?m)^(\d+)(?:\.(\d+))?\. 20\d\d-\d\d-\d\d\b')
 
 
 def replies(paths):
@@ -420,9 +424,13 @@ def next_numbers(paths, findings_path=None):
                 for m in top.finditer(text)), default=0)
     fin = None
     if findings_path:
-        ns = [int(x) for x in FINDING.findall(
-            open(findings_path, encoding='utf-8').read())]
-        fin = max(ns, default=0) + 1
+        got = FINDING.findall(open(findings_path, encoding='utf-8').read())
+        sub = [(int(s), int(n)) for s, n in got if n]
+        if sub:
+            s, n = max(sub)
+            fin = f'{s}.{n + 1}'
+        else:
+            fin = max((int(s) for s, _ in got), default=0) + 1
     return fin, item + 1
 
 
@@ -628,6 +636,15 @@ def self_test_subcommands():
         got = next_numbers([tr], fl)
         if got != (3, 15):
             bad.append(f'FAIL: next gave {got}, want (3, 15)')
+        # plan-check-04: findings numbered within sections, the highest
+        # section's not the last written and 9 below 10.
+        with open(fl, 'w') as f:
+            f.write('1517.9. 2026-12-09, 12:00. Late.\n\n'
+                    '1517.10. 2026-12-09, 12:05. Later.\n\n'
+                    '1516.549. 2026-11-20, 18:1x. Earlier section.\n')
+        got = next_numbers([tr], fl)
+        if got != ('1517.11', 15):
+            bad.append(f"FAIL: next gave {got}, want ('1517.11', 15)")
         hits = items([tr], ['12', '13', '99'])
         if (len(hits['12']) != 1 or not hits['12'][0].startswith(
                 '--- item 12, reply at 2026-12-01 10:00 UTC\n12. **First.**')

@@ -742,8 +742,12 @@ MUTANTS = [
      "                               + text[m.start():m.start() + 1200]\n", ST),
     # plan-check next: dist-ghcho's next.py's pattern, a space after the date.
     ('plan-check next misses a comma after the date', 'plan-check.py',
-     "FINDING = re.compile(r'(?m)^(\\d+)\\. 20\\d\\d-\\d\\d-\\d\\d\\b')\n",
-     "FINDING = re.compile(r'(?m)^(\\d+)\\. 20\\d\\d-\\d\\d-\\d\\d ')\n", ST),
+     "FINDING = re.compile(r'(?m)^(\\d+)(?:\\.(\\d+))?\\. 20\\d\\d-\\d\\d-\\d\\d\\b')\n",
+     "FINDING = re.compile(r'(?m)^(\\d+)(?:\\.(\\d+))?\\. 20\\d\\d-\\d\\d-\\d\\d ')\n", ST),
+    # plan-check-04: findings numbered S.N read as flat ones.
+    ('plan-check next reads no sectioned finding', 'plan-check.py',
+     "        sub = [(int(s), int(n)) for s, n in got if n]\n",
+     "        sub = []\n", ST),
     # pragma-calls (2026-09-30): each watched failing its self-test before
     # it was written down here.
     ('pragma-calls specialisation prefix no longer normalised', 'pragma-calls.py',
