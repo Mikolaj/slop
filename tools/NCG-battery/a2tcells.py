@@ -3,8 +3,7 @@
 cells that battery.py's parts a2t-full and a2t-groups count (its setting 17),
 taken from an A2T binary's tables, and their count; a census's cells, those of
 the rows whose Core differs between two builds, their count in each build joined
-and the census's reading; and the cells whose bytes differ between two builds'
-tables.
+and the census's reading.
 
 Usage: python3 tools/NCG-battery/a2tcells.py cells [--groups] FORCED SUMMED
        python3 tools/NCG-battery/a2tcells.py rows ROWS FORCED SUMMED OUT
@@ -13,8 +12,6 @@ Usage: python3 tools/NCG-battery/a2tcells.py cells [--groups] FORCED SUMMED
        python3 tools/NCG-battery/a2tcells.py census [--reps R] [--meminfo FILE]
            CPUS BIN_A BIN_B FORCED SUMMED CELLS OUT
        python3 tools/NCG-battery/a2tcells.py read COUNTS...
-       python3 tools/NCG-battery/a2tcells.py movers FORCED_A FORCED_B SUMMED_A
-           SUMMED_B OUT
        python3 tools/NCG-battery/a2tcells.py --self-test
 
 FORCED and SUMMED are the tables an A2T binary prints, `GHCRTS=-V0 BIN`
@@ -105,10 +102,6 @@ cell of which moves, the shape a census's noise has taken, to be counted again,
 and the cells with figures whose bytes a call differ between A and B, with both,
 for their reader to judge. It exits 1 where a cell has no figures or is listed
 apart for its few calls, and 2 where a line is no count line.
-
-movers writes to OUT the cells whose bytes differ between the tables of two
-builds, A's bytes not `-`, the forced cells, a line `summed` and the summed
-ones, and prints OUT and their count; tables whose rows differ exit 2.
 """
 
 import collections
@@ -559,23 +552,6 @@ def read(paths):
     return out, 1 if bad or few else 0
 
 
-def movers(fa, fb, sa, sb, out):
-    """movers.py's cells whose table bytes differ, written to out."""
-    lines = []
-    for mode, pa, pb in (('forced', fa, fb), ('summed', sa, sb)):
-        x, y = table(pa), table(pb)
-        if set(x) != set(y):
-            raise Unreadable(f'{pa} and {pb} list different rows,'
-                             f' {len(x)} and {len(y)}: an unfinished table?')
-        if mode == 'summed':
-            lines.append('summed')
-        lines += [f'{r}/{KINDS[k]}' for r in x for k in range(3)
-                  if x[r][k + 3] != '-' and y[r][k + 3] != x[r][k + 3]]
-    with open(out, 'w') as fh:
-        fh.write('\n'.join(lines) + '\n')
-    return [f'{out} {len(lines) - 1}'], 0
-
-
 # The options each subcommand takes, --groups alone taking no value.
 OPTIONS = {'cells': ('--groups',), 'count': ('--groups', '--cells', '--reps', '--meminfo'),
            'census': ('--reps', '--meminfo')}
@@ -613,8 +589,6 @@ def main(argv):
             out, rc = row_cells(*a)
         elif cmd == 'read' and a:
             out, rc = read(a)
-        elif cmd == 'movers' and len(a) == 5:
-            out, rc = movers(*a)
     except (Unreadable, OSError) as e:
         print(e, file=sys.stderr)
         return 2
@@ -1112,28 +1086,6 @@ def self_test():
             r = main(['read', f'{d}/{f}'])
             if r != 2:
                 bad.append(f'read of {t!r}: exit {r}')
-        # movers: the cells whose bytes differ, a kind without bytes in A
-        # passed over, movers.py's form, with no empty line where a mode
-        # has none; tables of different rows refused.
-        fb = FORCED.replace('Dynamic/fold/small/runs       11.00   21.00     -   48',
-                            'Dynamic/fold/small/runs       11.00   21.00     -   56')
-        fb = fb.replace('20.00     -   48   48    -', '20.00     -   48   48    8')
-        sb = SUMMED_T.replace('   16    -    -', '   24    -    -')
-        for f, t in (('fb', fb), ('sb', sb), ('fshort', FORCED.split('Shaped')[0])):
-            with open(f'{d}/{f}', 'w') as fh:
-                fh.write(t)
-        msg, r = movers(f'{d}/forced', f'{d}/fb', f'{d}/summed', f'{d}/summed', f'{d}/mv')
-        got = open(f'{d}/mv').read()
-        if r or got != 'Dynamic/fold/small/runs/boxed\nsummed\n' or msg != [f'{d}/mv 1']:
-            bad.append(f'movers: {msg}, wrote {got!r}')
-        movers(f'{d}/forced', f'{d}/forced', f'{d}/summed', f'{d}/sb', f'{d}/mv')
-        got = open(f'{d}/mv').read()
-        if got != 'summed\nDynamic/fold/small/dense/boxed\n':
-            bad.append(f'movers of summed cells alone wrote {got!r}')
-        r = main(['movers', f'{d}/forced', f'{d}/fshort', f'{d}/summed', f'{d}/summed',
-                  f'{d}/mv'])
-        if r != 2:
-            bad.append(f'movers of tables of different rows: exit {r}')
         # The memory floor: a lane waits while MemAvailable is under it.
         with open(f'{d}/meminfo', 'w') as fh:
             fh.write('MemAvailable:   100 kB\n')

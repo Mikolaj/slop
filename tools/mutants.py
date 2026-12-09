@@ -2643,7 +2643,7 @@ MUTANTS = [
     ('NCG-battery a2tcells a cells file takes a line that is no cell', 'NCG-battery/a2tcells.py',
      '            cell_parts(c)\n', '', ST),
     # a2tcells' census (2026-12-09): tools/census.py's cells, as rows, and its
-    # read, movers and lanes moved here with their mutants, and the census by
+    # read and lanes moved here with their mutants, and the census by
     # the binary with each build's bytes; each watched failing its self-test
     # before it was written down here.
     ('NCG-battery a2tcells a raising cell ends its lane', 'NCG-battery/a2tcells.py',
@@ -2779,15 +2779,6 @@ MUTANTS = [
     ('NCG-battery a2tcells read fails bytes differing', 'NCG-battery/a2tcells.py',
      '    return out, 1 if bad or few else 0\n', '    return out, 1 if bad or few or differ else 0\n',
      ST),
-    ("NCG-battery a2tcells movers a kind without A's bytes", 'NCG-battery/a2tcells.py',
-     "                  if x[r][k + 3] != '-' and y[r][k + 3] != x[r][k + 3]]\n",
-     "                  if y[r][k + 3] != x[r][k + 3]]\n", ST),
-    ("NCG-battery a2tcells movers with write_cells' empty line", 'NCG-battery/a2tcells.py',
-     "        fh.write('\\n'.join(lines) + '\\n')\n",
-     "        pass\n    i = lines.index('summed')\n"
-     "    write_cells(out, lines[:i], lines[i + 1:])\n", ST),
-    ('NCG-battery a2tcells movers of tables of different rows', 'NCG-battery/a2tcells.py',
-     '        if set(x) != set(y):\n', '        if False:\n', ST),
     ('NCG-battery a2tcells a missing binary or directory raises', 'NCG-battery/a2tcells.py',
      '    except (Unreadable, OSError) as e:\n', '    except Unreadable as e:\n', ST),
     ('NCG-battery a2tcmp variant file ignored', 'NCG-battery/a2tcmp.py',
