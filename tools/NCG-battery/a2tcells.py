@@ -77,11 +77,17 @@ figures and, after the bytes, each build's status.  Below three repetitions,
 a cell without figures or a cell of the size `large` whose B/A moves by 0.2%
 or more either way is counted again at three, in both builds from one list,
 OUT.again, into OUT.A3 and OUT.B3, its line in OUT that count's and its first
-line, without B/A and the bytes, in OUT.rep1.  A count whose file holds every
-cell runs no more, but for one at three repetitions or more holding a cell
-without figures, which counts that cell again, so that a census stopped resumes;
-the files beside OUT are the one census's.  It exits 0 when every cell has
-figures and 2 otherwise.
+line, without B/A and the bytes, in OUT.rep1.  Then, at any R, a cell of the
+size `large` whose B/A rises by 0.2% or more is counted again alone, at three
+repetitions in a process a cell and build, LONE times from OUT.alone, into
+OUT.Aalone0 to OUT.Aalone44444 and the B files alike, paths of as many lengths,
+under LONE_RTS, which stops the RTS clock, its line in OUT that of each build's
+median count: counted after other cells in one process, its figure moves with
+theirs, and counted alone, with the process's state, which the paths' lengths
+and the clock's ticks move.  A count whose file holds every cell runs no more,
+but for one at three repetitions or more holding a cell without figures, which
+counts that cell again, so that a census stopped resumes; the files beside OUT
+are the one census's.  It exits 0 when every cell has figures and 2 otherwise.
 
 read summarises census count files, a cell's last line in a file standing for it
 and a line of seven fields, eight where it has no figures, carrying no bytes,
@@ -128,6 +134,10 @@ MOVE = 0.002 - 1e-12
 FEW = 200
 # The repetitions below which a census counts a cell again.
 AGAIN = 3
+# The processes in which a census counts a large rise alone, each in another
+# state, and the RTS options they run under: the clock's ticks stopped.
+LONE = 5
+LONE_RTS = ('+RTS', '-V0', '-RTS')
 
 
 class Unreadable(Exception):
@@ -286,7 +296,7 @@ def mem_available_kb(meminfo):
 
 
 def count(cpus, binary, forced, summed, out, groups=False, shards=SHARDS, meminfo=MEMINFO,
-          poll=30, cells_path=None, reps=1):
+          poll=30, cells_path=None, reps=1, rts=()):
     if cells_path is None:
         tabs, want, _ = wanted(forced, summed, groups)
         sel = 'groups' if groups else 'full'
@@ -312,7 +322,7 @@ def count(cpus, binary, forced, summed, out, groups=False, shards=SHARDS, meminf
     def work(i, cpu):
         while mem_available_kb(meminfo) < MEM_FLOOR_KB:
             time.sleep(poll)
-        r = subprocess.run([binary, '--cells', sel, '--count', '--reps', str(reps), *tables,
+        r = subprocess.run([binary, *rts, '--cells', sel, '--count', '--reps', str(reps), *tables,
                             '--shard', f'{i}/{shards}', '--out', parts[i]]
                            + (['--cpu', cpu] if cpu is not None else []),
                            capture_output=True, text=True, stdin=subprocess.DEVNULL)
@@ -370,16 +380,28 @@ def joined(mode, cell, n, fa, fb):
             f'A status {fa[2]}, B status {fb[2]}']
 
 
+def median_lines(runs):
+    """name -> the line of the median count of the name in runs, a2t_lines'
+    maps, by instructions; where a run has no figures for the name, that
+    run's line."""
+    out = {}
+    for nm in runs[0]:
+        fs = [r[nm] for r in runs]
+        failed = [f for f in fs if f[1] == '-']
+        out[nm] = failed[0] if failed else sorted(fs, key=lambda f: float(f[1]))[len(fs) // 2]
+    return out
+
+
 def census(cpus, bin_a, bin_b, forced, summed, cells_path, out, reps=1, shards=SHARDS,
            meminfo=MEMINFO, poll=30):
     tabs = {'forced': table(forced), 'summed': table(summed)}
     want = cells_file(cells_path)
     ns = {mc: calls(tabs[mc[0]], mc[1]) for mc in want}
 
-    def counted(binary, path, src, listed, r, failed_too):
+    def counted(binary, path, src, listed, r, failed_too, k=shards, rts=()):
         if not finished(path, listed, failed_too):
-            count(cpus, binary, forced, summed, path, shards=shards, meminfo=meminfo,
-                  poll=poll, cells_path=src, reps=r)
+            count(cpus, binary, forced, summed, path, shards=k, meminfo=meminfo,
+                  poll=poll, cells_path=src, reps=r, rts=rts)
         if not finished(path, listed, True):
             raise Unreadable(f'{path}: the count of {src} did not run')
         return a2t_lines(path)
@@ -400,6 +422,19 @@ def census(cpus, bin_a, bin_b, forced, summed, cells_path, out, reps=1, shards=S
         a3 = counted(bin_a, f'{out}.A3', src, again, AGAIN, False)
         b3 = counted(bin_b, f'{out}.B3', src, again, AGAIN, False)
         final.update(lines(a3, b3, again))
+    # A shard a cell: the binary deals the listed cells to shards by their
+    # position modulo the shards, so each rise runs in a process of its own.
+    # The states differ by the length of the paths the binary is given.
+    rises = [mc for mc in want if mc[1].split('/')[-3] == 'large' and final[mc][5] != '-'
+             and float(final[mc][5]) - 1 >= MOVE]
+    if rises:
+        src = f'{out}.alone'
+        write_cells(src, [c for m, c in rises if m == 'forced'],
+                    [c for m, c in rises if m == 'summed'])
+        lone = {x: [counted(binary, f'{out}.{x}alone' + str(j) * (j + 1), src, rises, AGAIN,
+                            False, len(rises), LONE_RTS) for j in range(LONE)]
+                for x, binary in (('A', bin_a), ('B', bin_b))}
+        final.update(lines(*(median_lines(lone[x]) for x in 'AB'), rises))
     if reps < AGAIN:
         with open(f'{out}.rep1', 'w') as fh:
             fh.write(''.join('\t'.join(first[mc][:5] + first[mc][6:7]) + '\n' for mc in again))
@@ -412,7 +447,8 @@ def census(cpus, bin_a, bin_b, forced, summed, cells_path, out, reps=1, shards=S
                 if os.path.exists(f'{out}.{x}.part{i}'):
                     os.unlink(f'{out}.{x}.part{i}')
     print(f'{len(want)} cells of {cells_path} into {out}, {len(again)} counted again'
-          f' at {AGAIN} repetitions' + ('' if ok else ', some without figures'))
+          f' at {AGAIN} repetitions, {len(rises)} large rises alone'
+          + ('' if ok else ', some without figures'))
     return 0 if ok else 2
 
 
@@ -607,9 +643,12 @@ Dynamic/fold/small/dense      10.00      -      -   16    -    -
 # FAKELISTBAD; a count appending to --out a line for each cell of its shard
 # that the file has no figures for, its instructions FAKEFIG's figure for the
 # binary's file name and the cell, by default the length of the cell's name,
-# FAKEFIG3's at --reps 3, its bytes FAKEBYTES's figure, by default 7 + R
-# at --reps R, the cell FAKEFAIL names failing, and the one
-# FAKEFAIL1 names at --reps 1, both by the binary's file name and the cell,
+# FAKEFIG3's at --reps 3, FAKEFIGALONE's where --out is census's count
+# of a cell alone, a list's element J at OUT.XaloneJ..., its bytes
+# FAKEBYTES's figure, by default 7 + R
+# at --reps R, the cell FAKEFAIL names failing, the one FAKEFAIL1 names
+# at --reps 1 and the one FAKEFAILALONE names at OUT.Xalone222..., all
+# by the binary's file name and the cell,
 # and a line `counted CELL` to the log for each
 FAKE_BIN = '''#!/usr/bin/env python3
 import json, os, sys
@@ -634,10 +673,13 @@ if '--list' in a:
     print('\\n'.join(listed))
     sys.exit(0)
 reps = a[a.index('--reps') + 1]
-figs = json.loads(os.environ.get('FAKEFIG3' if reps == '3' else 'FAKEFIG', '{}'))
-bts = json.loads(os.environ.get('FAKEBYTES', '{}'))
 i, k = map(int, a[a.index('--shard') + 1].split('/'))
 out = a[a.index('--out') + 1]
+state = os.path.basename(out).split('.part')[0].rsplit('alone', 1)[1:]
+figs = json.loads(os.environ.get('FAKEFIGALONE' if state
+                                 else 'FAKEFIG3' if reps == '3' else 'FAKEFIG', '{}'))
+figs = {c: v[int(state[0][0])] if isinstance(v, list) else v for c, v in figs.items()}
+bts = json.loads(os.environ.get('FAKEBYTES', '{}'))
 have = open(out).read().split('\\n')[:-1] if os.path.exists(out) else []
 kept = [x for x in have if x.split('\\t')[2] != '2']
 done = {x.split('\\t')[0] for x in kept}
@@ -650,7 +692,8 @@ with open(out, 'w') as fh:
             continue
         log.write('counted ' + c + '\\n')
         if me + ' ' + c in (os.environ.get('FAKEFAIL'),
-                            os.environ.get('FAKEFAIL1') if reps == '1' else None):
+                            os.environ.get('FAKEFAIL1') if reps == '1' else None,
+                            os.environ.get('FAKEFAILALONE') if state == ['222'] else None):
             fh.write(c + '\\t-\\t2\\t-\\n')
             e = 2
         else:
@@ -835,6 +878,7 @@ def self_test():
                             ('forced', 'Dynamic/fold/large/dense/boxed'),
                             ('forced', 'Dynamic/fold/large/dense/Storable'),
                             ('forced', 'Dynamic//=/small/dense/boxed'),
+                            ('forced', 'Dynamic/fold/large/dense/Unboxed'),
                             ('summed', 'Dynamic/fold/small/dense/boxed')]
             write_cells(f'{d}/census', [c for m, c in census_cells if m == 'forced'],
                         [c for m, c in census_cells if m == 'summed'])
@@ -868,22 +912,32 @@ def self_test():
                 if r != 2:
                     bad.append(f'count given {argv[0]} and {argv[-1]}: {r}')
             # census: CELLS counted in each build at --reps 1, joined in its
-            # order with each build's bytes; the large cell moving and the
+            # order with each build's bytes; the large cells moving and the
             # cell failing in B counted again at three in both builds from one
             # list, their lines and bytes that count's, their first lines in
-            # OUT.rep1; a small cell moving and a large one holding not.
+            # OUT.rep1; a small cell moving and a large one holding not.  Then
+            # the large cells still rising counted again alone, at three in a
+            # process a cell and build, five times, the RTS clock stopped and
+            # the paths of five lengths, their lines each build's median
+            # count's, which is not the first state's.
             os.environ['FAKEFIG'] = json.dumps({'binb Dynamic/fold/small/dense/boxed': 31,
-                                                'binb Dynamic/fold/large/dense/boxed': 31})
-            os.environ['FAKEFIG3'] = json.dumps({'binb Dynamic/fold/large/dense/boxed': 30.5})
+                                                'binb Dynamic/fold/large/dense/boxed': 31,
+                                                'binb Dynamic/fold/large/dense/Unboxed': 33.6})
+            os.environ['FAKEFIG3'] = json.dumps({'binb Dynamic/fold/large/dense/boxed': 30.5,
+                                                 'binb Dynamic/fold/large/dense/Unboxed': 33.6})
+            os.environ['FAKEFIGALONE'] = json.dumps({
+                'binb Dynamic/fold/large/dense/boxed': [35.0, 29.0, 30.0, 31.0, 30.0],
+                'binb Dynamic/fold/large/dense/Unboxed': [40.0, 31.0, 32.4, 32.0, 33.0]})
             os.environ['FAKEBYTES'] = json.dumps({'binb Dynamic/fold/small/dense/boxed': 16})
             os.environ['FAKEFAIL1'] = 'binb Dynamic//=/small/dense/boxed'
             n = {mc: calls(tabs[mc[0]], mc[1]) for mc in census_cells}
-            again = census_cells[1:2] + census_cells[3:4]
+            again = census_cells[1:2] + census_cells[3:5]
+            rises = census_cells[1:2] + census_cells[4:5]
             exp = ['\t'.join(['forced', 'Dynamic/fold/small/dense/boxed',
                               str(n[census_cells[0]]), '30.0', '31.0', '1.0333', '0',
                               '8.0', '16.0']),
                    '\t'.join(['forced', 'Dynamic/fold/large/dense/boxed',
-                              str(n[census_cells[1]]), '30.0', '30.5', '1.0167', '0',
+                              str(n[census_cells[1]]), '30.0', '30.0', '1.0000', '0',
                               '10.0', '10.0']),
                    '\t'.join(['forced', 'Dynamic/fold/large/dense/Storable',
                               str(n[census_cells[2]]), '33.0', '33.0', '1.0000', '0',
@@ -891,13 +945,18 @@ def self_test():
                    '\t'.join(['forced', 'Dynamic//=/small/dense/boxed',
                               str(n[census_cells[3]]), '28.0', '28.0', '1.0000', '0',
                               '10.0', '10.0']),
+                   '\t'.join(['forced', 'Dynamic/fold/large/dense/Unboxed',
+                              str(n[census_cells[4]]), '32.0', '32.4', '1.0125', '0',
+                              '10.0', '10.0']),
                    '\t'.join(['summed', 'Dynamic/fold/small/dense/boxed',
-                              str(n[census_cells[4]]), '37.0', '37.0', '1.0000', '0',
+                              str(n[census_cells[5]]), '37.0', '37.0', '1.0000', '0',
                               '8.0', '8.0'])]
             exp1 = ['\t'.join(['forced', 'Dynamic/fold/large/dense/boxed',
                                str(n[census_cells[1]]), '30.0', '31.0', '0']),
                     '\t'.join(['forced', 'Dynamic//=/small/dense/boxed',
-                               str(n[census_cells[3]]), '-', '-', '2'])]
+                               str(n[census_cells[3]]), '-', '-', '2']),
+                    '\t'.join(['forced', 'Dynamic/fold/large/dense/Unboxed',
+                               str(n[census_cells[4]]), '32.0', '33.6', '0'])]
             out = f'{d}/c.tsv'
             cargv = ['3,5', f'{d}/bin', f'{d}/binb', f'{d}/forced', f'{d}/summed',
                      f'{d}/census', out]
@@ -909,18 +968,36 @@ def self_test():
                 return x.split('--out ')[1].split('.part')[0]
             outs = collections.Counter(run_of(x) for x in ran if ' --count ' in x)
             reps = {run_of(x): x.split('--reps ')[1].split()[0] for x in ran if ' --count ' in x}
-            again3 = [x[len('counted '):] for x in ran[ran.index(next(
-                y for y in ran if f'{out}.A3' in y)):] if x.startswith('counted ')]
+            def first_of(run):
+                return ran.index(next(y for y in ran if f'--out {out}.{run}.part' in y))
+
+            def lone_runs(o):
+                return [f'{o}.{x}alone{j}' + str(j) * j for x in 'AB' for j in range(5)]
+            again3 = [x[len('counted '):] for x in ran[first_of('A3'):first_of('Aalone0')]
+                      if x.startswith('counted ')]
+            alone = [x[len('counted '):] for x in ran[first_of('Aalone0'):]
+                     if x.startswith('counted ')]
+            shards = {(run_of(x), x.split('--shard ')[1].split()[0])
+                      for x in ran if '--out ' in x and 'alone' in run_of(x)}
+            rts = {run_of(x): ' +RTS -V0 -RTS ' in f' {x} ' for x in ran if ' --count ' in x}
             if r or rows_of(out) != exp or rows_of(f'{out}.rep1') != exp1 \
-                    or outs != {f'{out}.{x}': 10 for x in ('A', 'B', 'A3', 'B3')} \
-                    or reps != {f'{out}.{x}': y for x, y in
-                                (('A', '1'), ('B', '1'), ('A3', '3'), ('B3', '3'))} \
+                    or outs != {**{f'{out}.{x}': 10 for x in ('A', 'B', 'A3', 'B3')},
+                                **{p: 2 for p in lone_runs(out)}} \
+                    or reps != {**{f'{out}.{x}': y for x, y in
+                                   (('A', '1'), ('B', '1'), ('A3', '3'), ('B3', '3'))},
+                                **{p: '3' for p in lone_runs(out)}} \
+                    or rts != {p: 'alone' in p for p in outs} \
                     or rows_of(f'{out}.A3.names') != [name(*mc) for mc in again] \
                     or rows_of(f'{out}.B3.names') != [name(*mc) for mc in again] \
                     or sorted(again3) != sorted(2 * [name(*mc) for mc in again]) \
-                    or parts('c.tsv.A') or parts('c.tsv.B') or parts('c.tsv.B3'):
+                    or any(rows_of(f'{p}.names') != [name(*mc) for mc in rises]
+                           for p in lone_runs(out)) \
+                    or sorted(alone) != sorted(10 * [name(*mc) for mc in rises]) \
+                    or shards != {(p, f'{i}/2') for p in lone_runs(out) for i in range(2)} \
+                    or parts('c.tsv.A') or parts('c.tsv.B') or parts('c.tsv.B3') \
+                    or any(parts(os.path.basename(p)) for p in lone_runs(out)):
                 bad.append(f'census: exit {r}, wrote {rows_of(out)}, {rows_of(out + ".rep1")},'
-                           f' ran {outs} {reps} {again3}')
+                           f' ran {outs} {reps} {rts} {again3} {alone} {shards}')
             # Run again, a count lost: that count alone runs again.
             os.unlink(out)
             os.unlink(f'{out}.B3')
@@ -929,8 +1006,9 @@ def self_test():
             outs = {run_of(x) for x in logged() if ' --count ' in x}
             if r or rows_of(out) != exp or outs != {f'{out}.B3'}:
                 bad.append(f'census resumed: exit {r}, wrote {rows_of(out)}, ran {outs}')
-            # A cell failing in the count again fails the census, and
-            # a census run again counts that cell alone.
+            # A cell failing in the count again fails the census and is
+            # no rise; a census run again counts that cell again, then
+            # the rises, now two, alone.
             out = f'{d}/f.tsv'
             cargv[-1] = out
             os.environ['FAKEFAIL'] = 'binb Dynamic/fold/large/dense/boxed'
@@ -944,19 +1022,45 @@ def self_test():
             open(log, 'w').close()
             r = main(['census', '--meminfo', f'{d}/meminfo', *cargv])
             counted = [x for x in logged() if x.startswith('counted ')]
-            if r or rows_of(out) != exp or counted != ['counted Dynamic/fold/large/dense/boxed']:
+            if r or rows_of(out) != exp \
+                    or counted[:1] != ['counted Dynamic/fold/large/dense/boxed'] \
+                    or sorted(counted[1:]) != sorted(10 * [f'counted {name(*mc)}'
+                                                           for mc in rises]):
                 bad.append(f'census of a failed cell resumed: exit {r}, counted {counted}')
-            # At three repetitions nothing is counted again.
+            # A rise failing alone in one state fails the census, its line
+            # that count's; a census run again counts it again in that state.
+            out = f'{d}/l.tsv'
+            cargv[-1] = out
+            os.environ['FAKEFAILALONE'] = 'binb Dynamic/fold/large/dense/Unboxed'
+            r = main(['census', '--meminfo', f'{d}/meminfo', *cargv])
+            failed = [x for x in rows_of(out) if x.split('\t')[3] == '-']
+            if r != 2 or failed != ['\t'.join(['forced', 'Dynamic/fold/large/dense/Unboxed',
+                                               str(n[census_cells[4]]), '-', '-', '-', '2',
+                                               '10.0', '-', 'A status 0, B status 2'])]:
+                bad.append(f'census with a rise failing alone: exit {r}, wrote {rows_of(out)}')
+            del os.environ['FAKEFAILALONE']
+            open(log, 'w').close()
+            r = main(['census', '--meminfo', f'{d}/meminfo', *cargv])
+            outs = {run_of(x) for x in logged() if ' --count ' in x}
+            counted = [x for x in logged() if x.startswith('counted ')]
+            if r or rows_of(out) != exp or outs != {f'{out}.Balone222'} \
+                    or counted != ['counted Dynamic/fold/large/dense/Unboxed']:
+                bad.append(f'census of a rise failed alone resumed: exit {r}, ran {outs},'
+                           f' counted {counted}')
+            # At three repetitions nothing is counted again but the large
+            # rises, alone.
             out = f'{d}/r3.tsv'
             cargv[-1] = out
             open(log, 'w').close()
             r = main(['census', '--reps', '3', '--meminfo', f'{d}/meminfo', *cargv])
             outs = {run_of(x) for x in logged() if ' --count ' in x}
-            if r or outs != {f'{out}.A', f'{out}.B'} or os.path.exists(f'{out}.rep1') \
-                    or rows_of(out)[1].split('\t')[3:5] != ['30.0', '30.5']:
+            if r or outs != {f'{out}.A', f'{out}.B', *lone_runs(out)} \
+                    or os.path.exists(f'{out}.rep1') \
+                    or rows_of(out)[1].split('\t')[3:5] != ['30.0', '30.0']:
                 bad.append(f'census at three: exit {r}, ran {outs}, wrote {rows_of(out)}')
         finally:
-            for v in ('FAKEFAIL', 'FAKEFAIL1', 'FAKELISTBAD', 'FAKEFIG', 'FAKEFIG3', 'FAKEBYTES'):
+            for v in ('FAKEFAIL', 'FAKEFAIL1', 'FAKEFAILALONE', 'FAKELISTBAD', 'FAKEFIG',
+                      'FAKEFIG3', 'FAKEFIGALONE', 'FAKEBYTES'):
                 os.environ.pop(v, None)
         # read: a cell by its last line, groups of a slashed operation by
         # their views, the few-call cells of groups not wholly moving.
