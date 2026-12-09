@@ -2673,6 +2673,15 @@ MUTANTS = [
     ('NCG-battery a2tcells memory floor ignored', 'NCG-battery/a2tcells.py',
      '        while mem_available_kb(meminfo) < MEM_FLOOR_KB:\n',
      '        while False:\n', ST),
+    ('NCG-battery a2tcells sample reads every cell forced', 'NCG-battery/a2tcells.py',
+     "            mode = 'summed'\n", "            mode = 'forced'\n", ST),
+    ('NCG-battery a2tcells sample writes every cell', 'NCG-battery/a2tcells.py',
+     "    census.write_cells(out, [c for m, c in picked if m == 'forced'],\n"
+     "                       [c for m, c in picked if m == 'summed'])\n",
+     "    census.write_cells(out, [c for m, c in all_cells if m == 'forced'],\n"
+     "                       [c for m, c in all_cells if m == 'summed'])\n", ST),
+    ('NCG-battery a2tcells sample takes a line that is no cell', 'NCG-battery/a2tcells.py',
+     '            cell_parts(c)\n', '', ST),
     ('NCG-battery a2tcmp variant file ignored', 'NCG-battery/a2tcmp.py',
      "    return os.path.join(out, f'a2t-{variant}-{label}.tsv' if colon else f'a2t-{label}.tsv')",
      "    return os.path.join(out, f'a2t-{label}.tsv')", ST),

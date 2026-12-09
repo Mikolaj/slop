@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""The cells of orthotope's A2T that battery.py's parts a2t-full and
-a2t-groups count (its setting 17), taken from an A2T binary's tables,
-and their count.
+"""The cells of orthotope's A2T that battery.py's parts a2t-full and a2t-groups
+count (its setting 17), taken from an A2T binary's tables, and their count; and
+one cell of each group of a census's cells file.
 
 Usage: python3 tools/NCG-battery/a2tcells.py cells [--groups] FORCED SUMMED
+       python3 tools/NCG-battery/a2tcells.py sample CELLS OUT
        python3 tools/NCG-battery/a2tcells.py count [--groups] [--meminfo FILE]
            CPUS BIN FORCED SUMMED OUT
        python3 tools/NCG-battery/a2tcells.py --self-test
@@ -11,18 +12,22 @@ Usage: python3 tools/NCG-battery/a2tcells.py cells [--groups] FORCED SUMMED
 FORCED and SUMMED are the tables an A2T binary prints, `GHCRTS=-V0 BIN`
 and `GHCRTS=-V0 BIN --summed`, battery.py giving every label the pinned
 pins/a2t-tables, so that each counts a cell at one N; a line a row
-`Family/op/size/view`
-with three times and three bytes, tools/census.py's form. The cells are those
-of the sweep's count3.py: every row and kind to which a table gives a time,
-the forced table's then the summed one's, in the tables' order, an operation
-whose name holds a slash (`/=`) read by the kind after the last slash and
-the size the row's last but one component. --groups takes one cell of each
-group as the sweep's steps.py sample and dist-m535's cells-sample.py did with
-seed 1 (Mikolaj's ruling 17, 2026-10-26): a group is the mode, family,
-operation, size and kind, the views of a row its members, and the cell is
-random.Random(1)'s choice over the groups in sorted order. cells prints them,
-a line a cell, a summed cell's name `summed:` and the cell, then the count
-of cells and groups.
+`Family/op/size/view` with three times and three bytes, tools/census.py's
+form. The cells are those of the sweep's count3.py: every row and kind to which
+a table gives a time, the forced table's then the summed one's, in the tables'
+order, an operation whose name holds a slash (`/=`) read by the kind after the
+last slash and the size the row's last but one component. --groups takes one
+cell of each group as the sweep's steps.py sample did with seed 1 (Mikolaj's
+ruling 17, 2026-10-26): a group is the mode, family, operation, size and kind,
+the views of a row its members, and the cell is random.Random(1)'s choice over
+the groups in sorted order. cells prints them, a line a cell, a summed cell's
+name `summed:` and the cell, then the count of cells and groups.
+
+sample takes one cell of each group of CELLS, as --groups does of the tables'
+cells, CELLS a cells file in tools/census.py's form, a cell a line: the forced
+cells, then a line `summed` and the summed cells. It writes them to OUT in that
+form and in CELLS' order, and prints the count of cells taken, of CELLS' cells
+and of groups; a line that is no cell exits 2.
 
 count counts the cells by the binary BIN itself, orthotope's
 bench:specialisation from the branch ncg-benchmark-a2t-cells on: in its own
@@ -124,6 +129,30 @@ def wanted(forced, summed, groups):
     return tabs, picked if groups else all_cells, ngroups
 
 
+def cells_file(path):
+    """census.cells_file by cell_parts above, a file listing no cell
+    allowed."""
+    out, mode = [], 'forced'
+    for line in census.lines_of(path):
+        c = line.strip()
+        if c == 'summed':
+            mode = 'summed'
+        elif c:
+            cell_parts(c)
+            out.append((mode, c))
+    return out
+
+
+def sample(src, out):
+    """One cell a group of the cells file src, written to out in its form."""
+    all_cells = cells_file(src)
+    picked, ngroups = one_a_group(all_cells)
+    census.write_cells(out, [c for m, c in picked if m == 'forced'],
+                       [c for m, c in picked if m == 'summed'])
+    print(f'{len(picked)} cells of {len(all_cells)}, {ngroups} groups')
+    return 0
+
+
 def mem_available_kb(meminfo):
     with open(meminfo) as fh:
         for line in fh:
@@ -199,6 +228,8 @@ def main(argv):
             sys.stdout.write(''.join(name(*mc) + '\n' for mc in want))
             print(f'{len(want)} cells, {ngroups} groups', file=sys.stderr)
             return 0
+        if cmd == 'sample' and len(a) == 2:
+            return sample(*a)
         if cmd == 'count' and len(a) == 5:
             return count(a[0].split(','), *a[1:], groups=groups, meminfo=meminfo)
     except census.Unreadable as e:
@@ -302,6 +333,22 @@ def self_test():
         if group('forced', 'Dynamic//=/small/dense/boxed') != \
                 ('forced', 'Dynamic', '/=', 'small', 'boxed'):
             bad.append('a slashed operation grouped wrong')
+        # sample: a cells file of those cells, the same one a group written
+        # in the file's form; a line that is no cell refused.
+        with open(f'{d}/cells', 'w') as fh:
+            fh.write(''.join(c + '\n' for m, c in full if m == 'forced') + 'summed\n'
+                     + ''.join(c + '\n' for m, c in full if m == 'summed'))
+        r = main(['sample', f'{d}/cells', f'{d}/sample'])
+        got = open(f'{d}/sample').read() if os.path.isfile(f'{d}/sample') else ''
+        exp = ('\n'.join(c for m, c in picked if m == 'forced') + '\nsummed\n'
+               + '\n'.join(c for m, c in picked if m == 'summed') + '\n')
+        if r or got != exp:
+            bad.append(f'sample exited {r}, wrote {got!r}')
+        with open(f'{d}/cells', 'a') as fh:
+            fh.write('Dynamic/fold/small/boxed\n')
+        r = main(['sample', f'{d}/cells', f'{d}/sample'])
+        if r != 2:
+            bad.append(f'sample took a line that is no cell: exit {r}')
         for sel, g in (('full', False), ('groups', True)):
             t, cs, _ = wanted(f'{d}/forced', f'{d}/summed', g)
             with open(f'{d}/list-{sel}', 'w') as fh:
