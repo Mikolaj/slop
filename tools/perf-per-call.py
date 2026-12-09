@@ -33,6 +33,9 @@ noise. This is the native counterpart of tools/cachegrind-per-call.py,
 which estimates cycles from a cache model where `perf stat` cannot run,
 at fifty times the run time or more.
 
+Orthotope's A2T binary counts its cells by this method in its own process, by
+--count (its bench/Cells.hs), without the cycles.
+
 With `--alloc` every run also writes the RTS's statistics, `+RTS -tFILE
 --machine-readable -RTS` after the benchmark's arguments, and the bytes
 allocated a call are taken from them as the instructions are, the lowest

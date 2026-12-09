@@ -18,7 +18,11 @@ worst and the best are taken from the others.
 Usage: python3 tools/NCG-battery/a2tcmp.py [--out DIR] A B [N]
        python3 tools/NCG-battery/a2tcmp.py --self-test
 
-OUT is battery.py's, WORK/battery by default."""
+OUT is battery.py's, WORK/battery by default.
+
+Orthotope's A2T binary prints the same comparison of two count files by
+--compare A B [N] (its bench/Compare.hs), each file named by its path and with
+no noise filter."""
 import os
 import statistics
 import subprocess

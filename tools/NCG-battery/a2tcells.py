@@ -66,6 +66,10 @@ the caller's (battery.py runs count under setarch -R). count exits 0 when every
 cell was counted and 2 when one was not, BIN's list differs or an input is
 missing or unreadable.
 
+The binary's bench/Cells.hs names the cells and sizes their N as above; the
+branch pr-mikolaj-toVectorListT's has no `--cells groups`, which count --groups
+passes.
+
 census counts CELLS, a cells file, by count --cells in the build BIN_A into
 OUT.A and then in BIN_B into OUT.B, at R repetitions, 1 unless --reps says
 otherwise, and writes OUT, a line a cell in CELLS' order, the census form of
