@@ -127,16 +127,17 @@ def mirror(src, dst, module):
                 os.symlink(os.path.join(dp, f), os.path.join(dst, r))
 
 
-def prepare(args, module, outdir):
+def prepare(args, module, outdir, cwd):
     """The arguments for `ghc -c` on module: targets and --make dropped, the
-    output directories mirrored and replaced, the dump directory redirected."""
+    output directories mirrored and replaced, the dump directory redirected.
+    A relative output directory, as cabal gives one by default, is cwd's."""
     tgt = set(targets(args))
     args = [a for i, a in enumerate(args)
             if i not in tgt and a not in ('--make', '-no-link')]
     dirs = {args[i + 1] for i, a in enumerate(args[:-1]) if a in OUT_FLAGS}
     for n, d in enumerate(sorted(dirs, key=len, reverse=True)):
         new = os.path.join(outdir, 'out', str(n))
-        mirror(d, new, module)
+        mirror(os.path.abspath(os.path.join(cwd, d)), new, module)
         args = [new + a[len(d):] if a == d or a.startswith(d + '/')
                 else '-i' + new + a[2 + len(d):]
                 if a == '-i' + d or a.startswith('-i' + d + '/')
@@ -169,7 +170,7 @@ def run(logpath, module, outdir, cwd, extra):
         shutil.rmtree(outdir)
     os.makedirs(os.path.join(outdir, 'dump'), exist_ok=True)
     open(os.path.join(outdir, MARKER), 'w').close()
-    args = prepare(args, output_name(cwd, src, module), outdir)
+    args = prepare(args, output_name(cwd, src, module), outdir, cwd)
     rts = '-s' + os.path.join(outdir, 'rts.txt')
     cmd = [ghc, '-c'] + args + extra + [src, '+RTS', rts, '-RTS']
     with open(os.path.join(outdir, 'command.txt'), 'w') as fh:
@@ -294,6 +295,28 @@ def self_test():
             bad.append("a log without GHC's Running line not refused")
         if main([lp, 'Nope', os.path.join(td, 'n2')]) != 2:
             bad.append('main: a module no invocation names did not exit 2')
+        # Cabal gives the output directories relative to the package
+        # directory where its build directory is relative, as by default,
+        # the script here run from that directory (one-shot-02).
+        rd = os.path.join(pkg, 'dist', 'tst')
+        os.makedirs(rd)
+        open(os.path.join(rd, 'Views.hi'), 'w').close()
+        rlog = os.path.join(td, 'rel.txt')
+        with open(rlog, 'w') as fh:
+            fh.write(f'Running: {fake} --numeric-version\n'
+                     f'{rf} --make -no-link -i -itests -idist/tst -outputdir'
+                     ' dist/tst -odir dist/tst -hidir dist/tst Views T\n')
+        here = os.getcwd()
+        os.chdir(pkg)
+        try:
+            why, _ = run(rlog, 'T', os.path.join(td, 'rel'), '.', [])
+        finally:
+            os.chdir(here)
+        if why:
+            bad.append(f'relative output directories: {why}')
+        if not os.path.exists(os.path.join(td, 'rel', 'out', '0', 'Views.hi')):
+            bad.append('a relative output directory not reachable through '
+                       'the mirror')
     for b_ in bad:
         print('FAIL', b_)
     print('self-test', 'FAILED' if bad else 'passed')

@@ -5475,6 +5475,35 @@
    }
   },
   {
+   "id": "one-shot-02",
+   "program": "one-shot.py",
+   "name": "an output directory given relative to the package directory, as cabal gives each under a relative build directory such as its default, was walked from the script's own working directory and linked by its relative path, so the mirror held no file or links resolving against the mirror, and GHC found no other module's interface",
+   "family": "other:path-resolved-against-the-wrong-directory",
+   "fix_rev": "self",
+   "trigger": "a cabal -v2 log whose -odir, -hidir and -outputdir are relative, the script run from the package directory or, with --cwd, from elsewhere",
+   "ok": "the mirror's links resolve to the build's files and the module compiles",
+   "bug": "from the package directory, links whose relative targets dangle in the mirror; from elsewhere, no mirror at all; GHC fails, exit 2",
+   "proved": "ran",
+   "harm": "fired",
+   "discovery": "in-use",
+   "notes": "Met on 2026-12-14 when one-shots of orthotope's bench module OpsDynamic, compiled under a cabal -v2 log, failed with Could not find module 'Call', GHC reading the mirror's out/1/Call.hi, a link to nothing. This case runs the script from another directory with --cwd; the self-test's relative-directory run covers the run from the package directory.",
+   "plant_cmd": "mkdir -p pkg/tests pkg/dist/tst && printf 'module T where\\n' > pkg/tests/T.hs && printf 'BUILD\\n' > pkg/dist/tst/Views.hi && cat > ghc <<'EOF'\n#!/usr/bin/env python3\nimport os, sys\na = sys.argv[1:]\nfor flag, ext in (('-odir', '.o'), ('-hidir', '.hi')):\n    with open(os.path.join(a[a.index(flag) + 1], 'T' + ext), 'w') as fh:\n        fh.write('ONESHOT\\n')\nEOF\nchmod 755 ghc && printf 'Running: %s --numeric-version\\nGHC response file arguments: --make -no-link -i -itests -idist/tst -outputdir dist/tst -odir dist/tst -hidir dist/tst Views T\\n' \"$PWD/ghc\" > log.txt",
+   "invoke": [
+    "{tmp}/log.txt",
+    "T",
+    "{tmp}/one",
+    "--cwd",
+    "{tmp}/pkg"
+   ],
+   "probe_cmd": "echo \"Views.hi through the mirror: $(cat one/out/0/Views.hi 2>/dev/null || echo missing)\"",
+   "expect_exit": 0,
+   "expect_text": [
+    "Views.hi through the mirror: BUILD"
+   ],
+   "bug_exit": 2,
+   "bug_text": "Views.hi through the mirror: missing"
+  },
+  {
    "fix_rev": "898151ab89c6",
    "proved": "ran",
    "harm": "latent",
