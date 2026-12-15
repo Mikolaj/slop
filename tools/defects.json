@@ -4763,6 +4763,23 @@
    "bug_text": "1"
   },
   {
+   "id": "hascallstack-06",
+   "program": "hascallstack.py",
+   "name": "an error naming its module's class, as Shape's errors reflecting a type's numbers do, was counted as an argument error naming its function, so the function was given a stack, though the docstring and the rule it implements give one only for an argument error naming the function or one it serves",
+   "family": "other:code-against-its-docstring",
+   "fix_rev": "self",
+   "trigger": "sizeError n = error $ \"Shape: a shape ending in \" ++ show n, in a module whose class is Shape",
+   "ok": "sizeError takes no stack",
+   "bug": "sizeError takes a stack: add HasCallStack: Shape.sizeError",
+   "proved": "ran",
+   "harm": "fired",
+   "discovery": "review",
+   "notes": "Fired on orthotope (2026-12-15): the tool reported add HasCallStack for Shape's sizeError, whose message opens \"Shape:\", and its verdict listed listP and natT, whose errors open \"Shape:\" too and which carry stacks in the tree. Fixed, it reports drop HasCallStack for listP and natT.",
+   "unit": "sorted(n for _, n in verdict(dict(own='T', mods=['A'], internal='X', classes={'A': 'Shape'}), {'A': 'module T.A where\\nsizeError :: Integer -> Int\\nsizeError n = error $ \"Shape: a shape ending in \" ++ show n\\n'})[0])",
+   "expect_text": "[]",
+   "bug_text": "['sizeError']"
+  },
+  {
    "fix_rev": "3df7113625f7",
    "proved": "ran",
    "harm": "latent",

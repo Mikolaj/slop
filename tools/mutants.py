@@ -1410,8 +1410,8 @@ MUTANTS = [
     # hascallstack (2026-10-08): each watched failing its self-test before
     # it was written down here.
     ('hascallstack contract wording ignored', 'hascallstack.py',
-     "    return [e for e in d['errors'] if CONTRACT not in e[1]]\n",
-     "    return list(d['errors'])\n", ST),
+     "            if CONTRACT not in e[1] and (cls is None or e[2] != cls)]\n",
+     "            if cls is None or e[2] != cls]\n", ST),
     ('hascallstack delegation disabled', 'hascallstack.py',
      "        if f[1] == g[1] and f[0] != g[0]:\n",
      "        if False:\n", ST),
@@ -1463,6 +1463,16 @@ MUTANTS = [
     ("hascallstack the caller's own names refused", 'hascallstack.py',
      "                    if not (passes(texts, g, lns, own) or any(\n",
      "                    if not (passes(texts, g, lns) or any(\n", ST),
+    # hascallstack-06 (2026-12-15): an error naming the class gives no stack,
+    # and an unnamed one still does in a module without a class; each watched
+    # failing its self-test before it was written down here.
+    ('hascallstack a class-named error given a stack', 'hascallstack.py',
+     "            if CONTRACT not in e[1] and (cls is None or e[2] != cls)]\n",
+     "            if CONTRACT not in e[1]]\n", ST),
+    ('hascallstack an unnamed error dropped without a class',
+     'hascallstack.py',
+     "            if CONTRACT not in e[1] and (cls is None or e[2] != cls)]\n",
+     "            if CONTRACT not in e[1] and e[2] != cls]\n", ST),
     # pragma-census (2026-10-10): each watched failing its self-test before
     # it was written down here.
     ('pragma-census HasCallStack taken for a class', 'pragma-census.py',

@@ -195,8 +195,11 @@ def passes(texts, g, lns, names=()):
                for i in lns)
 
 
-def argument_errors(d):
-    return [e for e in d['errors'] if CONTRACT not in e[1]]
+def argument_errors(d, cls=None):
+    """d's errors but contract checks and those naming cls, its module's
+    class, which give no function a stack (hascallstack-06)."""
+    return [e for e in d['errors']
+            if CONTRACT not in e[1] and (cls is None or e[2] != cls)]
 
 
 def verdict(cfg, texts):
@@ -204,7 +207,8 @@ def verdict(cfg, texts):
     call graph."""
     funs, imports = parse(cfg, texts)
     edges = graph(funs, imports)
-    v = {k for k, d in funs.items() if argument_errors(d)}
+    cls = cfg.get('classes', {})
+    v = {k for k, d in funs.items() if argument_errors(d, cls.get(k[0]))}
 
     def serves(g, f, lns):
         """Whether f's argument errors are g's to show: f is the function
@@ -527,7 +531,7 @@ def self_test():
     if kinds(out, 'add') != ['A.build', 'A.grow', 'A.long', 'B.build',
                              'B.op', 'C.bad', 'C.half', 'D.hidden']:
         bad.append('adds %s' % kinds(out, 'add'))
-    if kinds(out, 'drop') != ['A.total', 'C.at']:
+    if kinds(out, 'drop') != ['A.total', 'C.at', 'D.refl']:
         bad.append('drops %s' % kinds(out, 'drop'))
     if kinds(out, 'calls itself') != ['A.grow']:
         bad.append('recursion %s' % kinds(out, 'calls itself'))
@@ -540,8 +544,7 @@ def self_test():
     if kinds(out, 'a call passes') != ['D.op3']:
         bad.append('passed names %s' % kinds(out, 'a call passes'))
     if sorted(n for m, n in v if m == 'D') != [
-            'checked', 'hidden', 'inner', 'op', 'op2', 'outer', 'refl',
-            'stray']:
+            'checked', 'hidden', 'inner', 'op', 'op2', 'outer', 'stray']:
         bad.append("D's stacks %s" % sorted(n for m, n in v if m == 'D'))
     new = rewrite(cfg, FIXTURE, v)
     want = ['build :: (HasCallStack) => Int -> [Int]',
