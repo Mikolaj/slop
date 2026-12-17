@@ -174,6 +174,12 @@ Not a check: the conditions every timing below assumes.
   skip building the vector, a `take . generate` control fused, and four
   identical parts were computed once. Feed distinct inputs and consume the whole
   result.
+- Evaluate a hand-written probe's input, then run `performMajorGC`, before
+  the calls it counts or times: evaluating a thunk leaves an indirection
+  in a boxed vector until a collection replaces it, and reading through them
+  a boxed sum took about three times the instructions, the faster of two forms
+  coming out the slower (orthotope's library, GHC HEAD 10.1.20261120,
+  2026-12-17). Orthotope's specialisation benchmark does this itself.
 - Allocation per element, from `getAllocationCounter` in a NOINLINE helper after
   a warm-up call (the first call allocates a 32 KB stack chunk), hides O(1)
   costs: a dictionary call per call vanishes at 200000 elements. Judge O(1)
