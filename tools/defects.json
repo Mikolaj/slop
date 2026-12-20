@@ -9705,6 +9705,35 @@
    "bug_text": "FileNotFoundError"
   },
   {
+   "id": "NCG-battery-23",
+   "program": "NCG-battery/label.py",
+   "name": "an option given after LABEL was read as one more BASE, so a launch ending in --dry was no dry run: it built the label's tree",
+   "family": "unverified-state",
+   "fix_rev": "self",
+   "trigger": "label.py LABEL COMMIT CPUS BASE --dry",
+   "ok": "a usage error naming the option, exit 2 with nothing run",
+   "bug": "the build started, and --dry was to be a base of the report step",
+   "proved": "ran",
+   "harm": "fired",
+   "discovery": "in-use",
+   "notes": "2026-12-20: a session asking for a dry run of a label so started its build, stopped after three minutes. The case gives --dry first too, so that the launcher with the fault prints its commands, a report against the base --dry among them, and runs nothing.",
+   "invoke": [
+    "--dry",
+    "--work",
+    "{tmp}/w",
+    "T",
+    "abc123",
+    "4-6",
+    "B1",
+    "--dry"
+   ],
+   "expect_exit": 2,
+   "expect_text": "--dry: options go before LABEL",
+   "expect_absent": "runreport",
+   "bug_exit": 0,
+   "bug_text": "report---dry-T.txt"
+  },
+  {
    "id": "plan-check-01",
    "program": "plan-check.py",
    "name": "check 2 reported every citation an entry did not get back, a pointer and an amendment alike, so the one amendment unreadable from the amended side sat among hundreds of pointers, and the exit status ignored it",

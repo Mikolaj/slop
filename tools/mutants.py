@@ -3428,6 +3428,8 @@ MUTANTS = [
     ('NCG-battery label TMPDIR not refused', 'NCG-battery/label.py',
      "    if env.get('SANDBOX_RUNTIME') or env.get('TMPDIR'):\n",
      "    if env.get('SANDBOX_RUNTIME'):\n", ST),
+    ('NCG-battery label option after LABEL read as a base', 'NCG-battery/label.py',
+     "    if late:\n", "    if False:\n", ST),
     ("NCG-battery label lock a54e's", 'NCG-battery/label.py',
      "A2T_LOCK = 'battery-inputs/a2t.lock'  # under WORK, inputs.py's directory\n",
      "A2T_LOCK = 'tests/rev2/a54e/a2t.lock'\n", ST),

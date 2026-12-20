@@ -282,6 +282,10 @@ def main(argv, env=None):
         else:
             print(f'{argv[0]}: no such option, or it needs a value', file=sys.stderr)
             return 2
+    late = [a for a in argv if a.startswith('-') and a != '-']
+    if late:
+        print(f'label.py: {", ".join(late)}: options go before LABEL; nothing run', file=sys.stderr)
+        return 2
     work = os.path.abspath(o['work'])
     logs = os.path.abspath(o['logs'] or os.path.join(work, LOGS))
     steps = o['steps'].split(',')
@@ -479,7 +483,8 @@ def self_test():
             for args in (['V', 'abc123', '4-5', 'B1'], ['V', 'abc123', '4-6'],
                          ['--steps', 'report,build', 'V', 'abc123', '4-6', 'B1'],
                          ['--steps', 'bat', 'V', 'abc123', '4-6', 'B1'], ['V', '-', '4-6', 'B1'],
-                         ['--cmp', 'A'], ['--frob', 'V', 'abc123', '4-6', 'B1']):
+                         ['--cmp', 'A'], ['--frob', 'V', 'abc123', '4-6', 'B1'],
+                         ['V', 'abc123', '4-6', 'B1', '--dry']):
                 rc, ran = launch(args)
                 if rc != 2 or ran:
                     bad.append(f'{args}: {rc}, ran {ran}')
