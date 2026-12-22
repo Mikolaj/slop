@@ -176,7 +176,7 @@ rather than a repository's. Current state and its implications:
   as empty on the first reload after any Bash call, dropping its servers
   mid-session.
 
-### The inner sandbox is in its own PID namespace, so `ps` there lists only the session's own processes and `kill -0 <pid>` is not a liveness test
+### The inner sandbox is in a separate PID namespace, so `ps` there lists only the processes of the session and `kill -0 <pid>` is not a liveness test
 
 - The inner sandbox is in its own PID namespace, so `ps` there lists only
   the session's own processes and `kill -0 <pid>` is not a liveness test:
@@ -236,7 +236,7 @@ rather than a repository's. Current state and its implications:
   and an inline one-liner first, lost a round to quoting, and had `glab` logged
   in the whole time.
 
-### `pkill -f PATTERN` and `pgrep -f PATTERN` match the issuing shell's own command line, which contains the pattern: take pids from `ps` and `kill` those instead
+### `pkill -f PATTERN` and `pgrep -f PATTERN` match the command line of the issuing shell, which contains the pattern: take pids from `ps` and `kill` those instead
 
 - `pkill -f PATTERN` matches the issuing shell's own command line, which
   contains the pattern, so it kills the shell that ran it --- the tool call

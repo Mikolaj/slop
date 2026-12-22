@@ -58,7 +58,7 @@ The bullet as it stood until 2026-11-13, when the history of the mount was remov
 
 - Commands managed by `update-alternatives` --- `awk`, `cc`, `which`, `vi`, `pager` and the rest --- resolve in sessions since the wrapper began mounting `/etc/alternatives` (2026-08-10); before that every `/usr/bin` symlink pointing there dangled. The fix is that one mount and not a shim per command: the `~/.local/bin/awk -> mawk` link that had stood in for one of them is removed, and a retargeted alternative now reaches a session on its own. `hlint` and `stylish-haskell` are on PATH (via `~/.cabal/bin`) and work in-session, sandboxed included.
 
-### A verification command must not be piped, and must not sit behind `&&` either: redirect to a file and echo `$?`, or put the check in its own call
+### A verification command must not be piped, and must not sit behind `&&` either: redirect to a file and echo `$?`, or put the check in a separate call
 
 `tools/check-plan-citations.py`'s non-vacuity recipe already tells its own reader to check the status without a pipe, having once read five successes that were four refusals.
 
