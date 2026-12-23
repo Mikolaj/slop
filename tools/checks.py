@@ -92,6 +92,7 @@ STEPS = [
     ('rules-diff self-test', ['python3', '{root}/rules-diff.py', '--self-test']),
     ('spec-audit self-test', ['python3', '{root}/spec-audit.py', '--self-test']),
     ('src-attrib self-test', ['python3', '{root}/src-attrib.py', '--self-test']),
+    ('stall-watch self-test', ['python3', '{root}/stall-watch.py', '--self-test']),
     ('ticky-diff self-test', ['python3', '{root}/ticky-diff.py', '--self-test']),
     ('tokdiff self-test', ['python3', '{root}/tokdiff.py', '--self-test']),
     ('workaround-cites self-test', ['python3', '{root}/workaround-cites.py', '--self-test']),
