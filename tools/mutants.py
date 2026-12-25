@@ -656,6 +656,14 @@ MUTANTS = [
     ('core-diff --module matching no module accepted', 'core-diff.py',
      '    if sub is not None and not any(sub in k for t in trees for k in t):\n',
      '    if False:\n', ST),
+    # core-diff-05: with --module every dump read; and one not read taken for
+    # one that is not there.
+    ('core-diff --module reads every dump', 'core-diff.py',
+     '        if sub not in key:\n            out[key] = EMPTY\n',
+     '        if False:\n            out[key] = EMPTY\n',
+     by_case('core-diff-05')),
+    ('core-diff a dump not asked for not named', 'core-diff.py',
+     '            out[key] = EMPTY\n', '', by_case('core-diff-05')),
     # check-doc-examples-07 (2026-10-02): a quotation of another repository's
     # code read as this one's, by each path a permalink reaches it.
     ('check-doc-examples quotation never detected', 'check-doc-examples.py',
@@ -842,6 +850,14 @@ MUTANTS = [
     ('rules-diff --unfolding matching nothing accepted', 'rules-diff.py',
      '        if not any(n in x for t in trees for k in keys\n',
      '        if False and not any(n in x for t in trees for k in keys\n', ST),
+    # rules-diff-03: with --module every dump read; and one not read taken for
+    # one that is not there.
+    ('rules-diff --module reads every dump', 'rules-diff.py',
+     '        if sub not in key:\n            out[key] = {}\n',
+     '        if False:\n            out[key] = {}\n',
+     by_case('rules-diff-03')),
+    ('rules-diff a dump not asked for not named', 'rules-diff.py',
+     '            out[key] = {}\n', '', by_case('rules-diff-03')),
     ('ctime-diff .dyn timings kept apart', 'ctime-diff.py',
      "        if key.endswith('.dyn'):\n", '        if False:\n', ST),
     ('ctime-diff a module whose Core differs taken for a control', 'ctime-diff.py',

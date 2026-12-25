@@ -100,10 +100,15 @@ def ticks(txt):
     return out
 
 
-def scan(root):
-    """Module key -> ticks. Raises ValueError on a dump without the total."""
+def scan(root, sub=''):
+    """Module key -> ticks, none where the key does not contain sub, the
+    dump then not read (rules-diff-03). Raises ValueError on a dump without
+    the total."""
     out = {}
     for p, key in dumps.walk(root, '.dump-simpl-stats'):
+        if sub not in key:
+            out[key] = {}
+            continue
         t = ticks(dumps.read_text(p))
         if t is None:
             raise ValueError(f'{p} has no "{GRAND}" block')
@@ -271,7 +276,7 @@ def main(argv):
     trees = []
     for d in rest:
         try:
-            t = scan(d)
+            t = scan(d, sub or '')
         except ValueError as e:
             print(e, file=sys.stderr)
             return 2

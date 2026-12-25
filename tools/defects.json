@@ -10432,6 +10432,68 @@
    "bug_text": [
     "objdumps: 180"
    ]
+  },
+  {
+   "id": "core-diff-05",
+   "program": "core-diff.py",
+   "name": "with --module every dump of a build was read and parsed, and only then were the modules asked for kept",
+   "family": "other:repeated-work",
+   "fix_rev": "self",
+   "trigger": "two builds of three modules each and --module naming one, a SUBSTRING no module has, and a directory without dumps",
+   "ok": "one dump read of each build that has the module, and none for the SUBSTRING no module has; a build where no module's path contains it and a directory without dumps keep a message each",
+   "bug": "every dump of every build read, the same output",
+   "proved": "ran",
+   "harm": "fired",
+   "harm_count": 1,
+   "discovery": "review",
+   "notes": "Found 2026-12-25 by a reader of the tools: 13 s of a CPU to print two modules whose dumps have 4 MB among 303 MB. A dump whose module is not asked for is no longer checked for its result size.",
+   "plant_cmd": "mkdir -p A/build/M B/build/M E && for d in A B; do for m in User Two Three; do printf '\\n==================== Tidy Core ====================\\nResult size of Tidy Core\\n  = {terms: 7, types: 1}\\n\\nf\\n  = \\\\ x -> x\\n' > $d/build/M/$m.dump-simpl; done; done",
+   "unit": "(n := [], sys.addaudithook(lambda e, a: n.append(1) if e == 'open' and str(a[0]).endswith('.dump-simpl') else None), [main(v) for v in (['A', 'B', '--module', 'M/User'], ['A', '--module', 'NoSuch'], ['A', 'E', '--module', 'M/User'])], 'read %d' % len(n))[-1]",
+   "expect_exit": 0,
+   "expect_text": [
+    "== M/User  (no size comments: counts only)",
+    "no module's path contains NoSuch",
+    "no .dump-simpl file under E;",
+    "read 3"
+   ],
+   "bug_exit": 0,
+   "bug_text": [
+    "== M/User  (no size comments: counts only)",
+    "no module's path contains NoSuch",
+    "no .dump-simpl file under E;",
+    "read 12"
+   ]
+  },
+  {
+   "id": "rules-diff-03",
+   "program": "rules-diff.py",
+   "name": "with --module every stats dump of a build was read and parsed, and only then were the modules asked for kept",
+   "family": "other:repeated-work",
+   "fix_rev": "self",
+   "trigger": "two builds of three modules each and --module naming one, a SUBSTRING no module has, and a directory without dumps",
+   "ok": "one dump read of each build that has the module, and none for the SUBSTRING no module has; a build where no module's path contains it and a directory without dumps keep a message each",
+   "bug": "every dump of every build read, the same output",
+   "proved": "ran",
+   "harm": "fired",
+   "harm_count": 1,
+   "discovery": "review",
+   "notes": "Found 2026-12-25 by a reader of the tools, beside core-diff-05. A stats dump whose module is not asked for is no longer checked for its grand total.",
+   "plant_cmd": "mkdir -p A/build/M B/build/M E && for d in A B; do for m in User Two Three; do printf '\\n==================== Grand total simplifier statistics ====================\\n2026-10-05 10:00:01.2 UTC\\n\\nTotal ticks:     9\\n\\n3 RuleFired\\n  3 fold/build\\n' > $d/build/M/$m.dump-simpl-stats; done; done",
+   "unit": "(n := [], sys.addaudithook(lambda e, a: n.append(1) if e == 'open' and str(a[0]).endswith('.dump-simpl-stats') else None), [main(v) for v in (['A', 'B', '--module', 'M/User'], ['A', '--module', 'NoSuch'], ['A', 'E', '--module', 'M/User'])], 'read %d' % len(n))[-1]",
+   "expect_exit": 0,
+   "expect_text": [
+    "fusion rules fired 3 -> 3, all rules fired 3 -> 3",
+    "no module's path contains NoSuch",
+    "no .dump-simpl-stats file under E;",
+    "read 3"
+   ],
+   "bug_exit": 0,
+   "bug_text": [
+    "fusion rules fired 3 -> 3, all rules fired 3 -> 3",
+    "no module's path contains NoSuch",
+    "no .dump-simpl-stats file under E;",
+    "read 12"
+   ]
   }
  ]
 }

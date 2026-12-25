@@ -149,10 +149,15 @@ def bindings(txt):
     return names, None
 
 
-def scan(root):
-    """Module key -> Module. Raises ValueError on a dump without its size."""
+def scan(root, sub=''):
+    """Module key -> Module, EMPTY where the key does not contain sub, the
+    dump then not read (core-diff-05). Raises ValueError on a dump without
+    its size."""
     out = {}
     for p, key in dumps.walk(root, '.dump-simpl'):
+        if sub not in key:
+            out[key] = EMPTY
+            continue
         txt = dumps.read_text(p)
         m = SIZE.search(txt)
         if not m:
@@ -383,7 +388,7 @@ def main(argv):
     trees = []
     for d in argv:
         try:
-            t = scan(d)
+            t = scan(d, sub or '')
         except ValueError as e:
             print(e, file=sys.stderr)
             return 2
