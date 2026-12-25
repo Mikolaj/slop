@@ -346,8 +346,9 @@ def sibling_paths():
     if not roots:
         return []
     # answered dropped-status: as above, an empty listing
+    # -H: isdir above takes a link to a checkout for the checkout
     out = subprocess.run(
-        ["bash", "-c", "find " + " ".join(roots)
+        ["bash", "-c", "find -H " + " ".join(roots)
          + " -not -path '*/dist-newstyle/*' -not -path '*/.git/*'"
          + " -not -path '*/node_modules/*' 2>/dev/null"],
         capture_output=True, text=True).stdout.split("\n")

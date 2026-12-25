@@ -8433,6 +8433,30 @@
    }
   },
   {
+   "id": "check-doc-refs-16",
+   "program": "check-doc-refs.py",
+   "name": "a sibling checkout that is a symbolic link counted as present and was then listed as empty, find not following a link it is given, so each name that resolves in it failed",
+   "family": "environment-decides",
+   "fix_rev": "self",
+   "trigger": "SIBLING_ROOTS naming a link to a checkout, and a document naming a file of that checkout by a suffix of its path",
+   "ok": "the name resolves in the checkout, exit 0",
+   "bug": "FAIL path Deep/File.hs --- does not resolve, exit 1",
+   "proved": "ran",
+   "harm": "fired",
+   "harm_count": 1,
+   "discovery": "in-use",
+   "notes": "Found 2026-12-25 by check-all over a clone of this repository whose sibling checkouts were links to the real ones: names of orthotope's files failed there and resolved here.",
+   "plant_cmd": "g() { git -c user.email=t@t -c user.name=t -c commit.gpgsign=false \"$@\"; } && git init -q . && mkdir -p tools store/src/Deep && printf 'SEARCH_ROOTS = [\"tools\"]\\nSIBLING_ROOTS = [\"sib\"]\\n' > tools/check-doc-refs.config.py && printf 'x\\n' > store/src/Deep/File.hs && ln -s store sib && printf '# T\\n\\nSee `Deep/File.hs`.\\n' > d.md && g add d.md tools && g commit -qm c",
+   "invoke": [
+    "d.md"
+   ],
+   "expect_exit": 0,
+   "expect_text": "sib/src/Deep/File.hs",
+   "expect_absent": "FAIL",
+   "bug_exit": 1,
+   "bug_text": "FAIL path   Deep/File.hs"
+  },
+  {
    "id": "fetch-model-prints-half-cycles-truncated",
    "program": "probe-fetch-model.py",
    "name": "the half-cycle penalty, which moves in steps of 0.5, was printed with %d, so 0.5 printed as 0 and 1.5 as 1, hiding the half-cycle rules a MISS verdict turns on",
