@@ -10343,6 +10343,70 @@
    "expect_text": "context 222 tokens (agent-new.jsonl)",
    "bug_exit": 2,
    "bug_text": "'heron' in 2 transcripts, not one"
+  },
+  {
+   "id": "check-doc-refs-17",
+   "program": "check-doc-refs.py",
+   "name": "each name of the document was compared with every path of the repository and of the sibling checkouts, so that the cost of a document grew with its names times the paths",
+   "family": "other:repeated-work",
+   "fix_rev": "self",
+   "trigger": "a document naming forty files of a sibling checkout, forty paths in the repository and as many in the checkout",
+   "ok": "the paths looked up by their last component: at most ten comparisons a name, 0 failed",
+   "bug": "each path compared with each name, thousands of comparisons, 0 failed",
+   "proved": "ran",
+   "harm": "fired",
+   "harm_count": 1,
+   "discovery": "review",
+   "notes": "Found 2026-12-25 by a reader of the tools: GHC's libraries/base/changelog.md took 23 s of a CPU, the repository having no settings file and so being searched from its root, its build trees with it.",
+   "plant_cmd": "g() { git -c user.email=t@t -c user.name=t -c commit.gpgsign=false \"$@\"; } && git init -q . && mkdir -p tools src sib/lib/Deep && printf 'SEARCH_ROOTS = [\"src\"]\\nSIBLING_ROOTS = [\"sib\"]\\n' > tools/check-doc-refs.config.py && for i in $(seq 40); do echo x > src/A$i.hs; echo x > sib/lib/Deep/F$i.hs; echo \"See \\`Deep/F$i.hs\\`.\"; done > d.md && g add d.md tools src && g commit -qm c",
+   "unit": "(n := [0], sys.argv.__setitem__(slice(1, None), ['d.md']), sys.setprofile(lambda f, e, a: n.__setitem__(0, n[0] + (e == 'c_call' and a.__name__ == 'endswith'))), main(), sys.setprofile(None), 'comparisons a name: ' + ('at most 10' if n[0] <= 400 else 'more, %d' % n[0]))[-1]",
+   "expect_exit": 0,
+   "expect_text": [
+    "ok   sibling Deep/F7.hs --- sib/lib/Deep/F7.hs",
+    "\n0 failed",
+    "comparisons a name: at most 10"
+   ],
+   "bug_exit": 0,
+   "bug_text": [
+    "ok   sibling Deep/F7.hs --- sib/lib/Deep/F7.hs",
+    "\n0 failed",
+    "comparisons a name: more"
+   ]
+  },
+  {
+   "id": "check-doc-refs-18",
+   "program": "check-doc-refs.py",
+   "name": "each flag a document names was looked for by a git grep of its own, and one not found there in every script under FLAG_ROOTS, read again for each flag",
+   "family": "other:repeated-work",
+   "fix_rev": "self",
+   "trigger": "a document naming --foo and --foobar where a tracked script has --foobar alone, --cd--ef where a tracked binary file has it, and --one and --two, which a script under FLAG_ROOTS has and has not",
+   "ok": "one git grep and one reading of the script; --foo found, as the start of --foobar, and --cd--ef, and --two alone unknown",
+   "bug": "six git greps and two readings of the script, the same verdicts",
+   "proved": "ran",
+   "harm": "fired",
+   "harm_count": 1,
+   "discovery": "review",
+   "notes": "Found 2026-12-25 by a reader of the tools: rattle's s7-report-and-formatter.md took 21 s of a CPU, a git grep for each of its flags. The binary file and the two flags of which one starts the other hold the verdicts to those of the search for one flag, git grep -q -F.",
+   "plant_cmd": "g() { git -c user.email=t@t -c user.name=t -c commit.gpgsign=false \"$@\"; } && git init -q . && git config color.ui always && mkdir -p tools ext && echo 'FLAG_ROOTS = [\"ext\"]' > tools/check-doc-refs.config.py && echo \"x --foobar\" > a.sh && printf '\\0 x--ab--cd--ef\\n' > b.bin && echo \"y --one\" > ext/x.py && printf 'Run `t --foo --foobar --cd--ef --ab--cd --one --two`.\\n' > d.md && g add d.md tools a.sh b.bin && g commit -qm c",
+   "unit": "(n := [], sys.addaudithook(lambda e, a: n.append('grep') if e == 'subprocess.Popen' and list(a[1][:2]) == ['git', 'grep'] else n.append('read') if e == 'open' and str(a[0]).endswith('x.py') else None), sys.argv.__setitem__(slice(1, None), ['d.md']), main(), 'greps %d, readings %d' % (n.count('grep'), n.count('read')))[-1]",
+   "expect_exit": 0,
+   "expect_text": [
+    "ok   flag   --foo (external",
+    "ok   flag   --foobar (external",
+    "ok   flag   --cd--ef (external",
+    "ok   flag   --one (external",
+    "1 flags not found in the repo --- eyeball these:\n  two\n",
+    "greps 1, readings 1"
+   ],
+   "bug_exit": 0,
+   "bug_text": [
+    "ok   flag   --foo (external",
+    "ok   flag   --foobar (external",
+    "ok   flag   --cd--ef (external",
+    "ok   flag   --one (external",
+    "1 flags not found in the repo --- eyeball these:\n  two\n",
+    "greps 6, readings 2"
+   ]
   }
  ]
 }

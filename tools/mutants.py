@@ -88,6 +88,12 @@ def offsets_listing(name, text, want):
                          name + '\n' + text, want]
 
 
+# The judge of a mutant that only does more work, or that a self-test cannot
+# tell: the recorded case of that id, run over the copy.
+def by_case(rid):
+    return ['python3', '{bin}/defect-run.py', '-k', rid, '{dir}']
+
+
 # checks.py's pyflakes step as check-all runs it, over the copy's tools: the
 # judge of a module the step must reach, handed one in a directory of tools.
 PYFLAKES_STEP = r'''
@@ -2331,6 +2337,28 @@ MUTANTS = [
     ('check-doc-refs searches no FLAG_ROOTS', 'check-doc-refs.py',
      '    for r in FLAG_ROOTS:\n', '    for r in []:\n',
      IN_HORDE % 'check-doc-refs.py'),
+    # check-doc-refs-17: every path compared with each name; and the look-up
+    # by the last component taken for the comparison
+    ('check-doc-refs a name compared with every path', 'check-doc-refs.py',
+     'for p in index.get(bare.rsplit("/", 1)[-1], ())\n',
+     'for paths in index.values() for p in paths\n',
+     by_case('check-doc-refs-17')),
+    ("check-doc-refs a path's folder not compared", 'check-doc-refs.py',
+     '            if p == bare or p.endswith("/" + bare)]\n', '            ]\n',
+     IN_HORDE % 'check-doc-refs.py'),
+    # check-doc-refs-18: a git grep and a reading of the scripts a flag, one
+    # of two overlapping flags lost, a binary file not searched
+    ('check-doc-refs a git grep for each flag', 'check-doc-refs.py',
+     '    used = used_in_repo([f for f in flags if f not in ours], self_path)\n',
+     '    used = {f: used_in_repo([f], self_path)[f] for f in flags\n'
+     '            if f not in ours}\n', by_case('check-doc-refs-18')),
+    ('check-doc-refs the scripts read for each flag', 'check-doc-refs.py',
+     '@functools.lru_cache(maxsize=None)\ndef flag_scripts():\n',
+     'def flag_scripts():\n', by_case('check-doc-refs-18')),
+    ('check-doc-refs one of two overlapping flags found', 'check-doc-refs.py',
+     '"-ahF"', '"-ahoF"', by_case('check-doc-refs-18')),
+    ('check-doc-refs a flag in a binary file not found', 'check-doc-refs.py',
+     '"-ahF"', '"-hF"', by_case('check-doc-refs-18')),
     # NCG-scale: the order rule's three conditions, the factor rule's share,
     # the increments the rules judge, a probe's growing item
     # and a source kept byte for byte, each broken

@@ -355,6 +355,23 @@ def sibling_paths():
     return [p for p in out if p]
 
 
+def by_name(paths):
+    """{last component: the paths ending in it, in their order}."""
+    index = {}
+    for p in paths:
+        index.setdefault(p.rsplit("/", 1)[-1], []).append(p)
+    return index
+
+
+def ending_in(token, index):
+    """The paths of INDEX, by_name's, that are TOKEN or end in it, looked up
+    by its last component: compared with every path, the names of a document
+    took seconds (check-doc-refs-17)."""
+    bare = token.rstrip("/")
+    return [p for p in index.get(bare.rsplit("/", 1)[-1], ())
+            if p == bare or p.endswith("/" + bare)]
+
+
 def resolves(token, known):
     if os.path.exists(token):
         return True
@@ -362,8 +379,9 @@ def resolves(token, known):
         return True
     bare = token.rstrip("/")
     if "*" in bare:
-        return any(fnmatch.fnmatch(p, "*" + bare) for p in known)
-    return any(p == bare or p.endswith("/" + bare) for p in known)
+        return any(fnmatch.fnmatch(p, "*" + bare)
+                   for paths in known.values() for p in paths)
+    return bool(ending_in(token, known))
 
 
 def path_shaped(token, top_level):
@@ -495,11 +513,7 @@ def sibling_hit(token, siblings):
     applies; the hit is reported with its full path, which is the part a
     reader needs.
     """
-    bare = token.rstrip("/")
-    for p in siblings:
-        if p == bare or p.endswith("/" + bare):
-            return p
-    return None
+    return next(iter(ending_in(token, siblings)), None)
 
 
 def check_doc(flat, known, top_level, allow_paths, cabalflags, siblings,
@@ -623,10 +637,12 @@ def check_commands(text, flat, targets, stanzas, ours, allow_make,
             print(f"FAIL target cabal {name} --- no such cabal stanza")
             failures += 1
 
-    for flag in sorted(set(FLAG_RE.findall(commands))):
+    flags = sorted(set(FLAG_RE.findall(commands)))
+    used = used_in_repo([f for f in flags if f not in ours], self_path)
+    for flag in flags:
         if flag in ours:
             print(f"ok   flag   --{flag}")
-        elif used_in_repo(flag, self_path):
+        elif used[flag]:
             print(f"ok   flag   --{flag} (external tool, used in the repo)")
         else:
             out["unknown_flags"].append(flag)
@@ -634,21 +650,14 @@ def check_commands(text, flat, targets, stanzas, ours, allow_make,
 
 
 @functools.lru_cache(maxsize=None)
-def used_in_repo(flag, self_path):
-    """Is --FLAG written in a tracked file but the documents and this
-    script, or in a script under FLAG_ROOTS? Computed once a run, however
-    many documents name it."""
-    # The settings file too, holding the self-test's scratch document.
-    me = [":(top,exclude)" + p
-          for p in (self_path, common.CONFIG_FILE % "check-doc-refs")]
-    if subprocess.run(["git", "grep", "-qF", "--", "--" + flag,
-                       "--", ":!*.md", *me]).returncode == 0:
-        return True
+def flag_scripts():
+    """The texts of the scripts under FLAG_ROOTS but this one."""
     # In Python: the self-test runs this with a PATH holding git, bash and
-    # find alone. This script is skipped here too, by name, its docstring
-    # naming the self-test's bogus flag: a copy run elsewhere, as a mutant
-    # is, still meets the original under FLAG_ROOTS.
+    # find alone. This script is skipped by name, its docstring naming the
+    # self-test's bogus flag: a copy run elsewhere, as a mutant is, still
+    # meets the original under FLAG_ROOTS.
     me = os.path.basename(__file__)
+    texts = []
     for r in FLAG_ROOTS:
         for top, _, names in os.walk(r):
             for name in names:
@@ -657,11 +666,37 @@ def used_in_repo(flag, self_path):
                 try:
                     with open(os.path.join(top, name), encoding="utf-8",
                               errors="replace") as fh:
-                        if "--" + flag in fh.read():
-                            return True
+                        texts.append(fh.read())
                 except OSError:
                     continue
-    return False
+    return texts
+
+
+# used_in_repo's answers of this run, by flag.
+USED = {}
+
+
+def used_in_repo(flags, self_path):
+    """{FLAG: is --FLAG written in a tracked file but the documents and this
+    script, or in a script under FLAG_ROOTS?}, of FLAGS among others: each
+    looked for once a run, however many documents name it, and in one git
+    grep with the others new in its document (check-doc-refs-18)."""
+    new = [f for f in flags if f not in USED]
+    if new:
+        # The settings file too, holding the self-test's scratch document.
+        me = [":(top,exclude)" + p
+              for p in (self_path, common.CONFIG_FILE % "check-doc-refs")]
+        # The lines and not the matches, -o giving one of two that overlap;
+        # and -a, for the match in a binary file.
+        out = subprocess.run(
+            ["git", "grep", "--no-color", "-ahF",
+             *[w for f in new for w in ("-e", "--" + f)],
+             "--", ":!*.md", *me],
+            stdout=subprocess.PIPE).stdout.decode(errors="replace")
+        for f in new:
+            USED[f] = "--" + f in out or any("--" + f in text
+                                             for text in flag_scripts())
+    return USED
 
 
 def read_doc(doc):
@@ -680,8 +715,8 @@ def checker(no_siblings):
     file, the cabal file, the makefile and our own flags. The check returns
     its number of failures."""
     top_level = {d for d in os.listdir(".") if os.path.isdir(d)}
-    known = repo_paths()
-    siblings = [] if no_siblings else sibling_paths()
+    known = by_name(repo_paths())
+    siblings = by_name([] if no_siblings else sibling_paths())
     allow_paths, allow_make, allow_cabal = allowed()
     cabal = cabal_text()
     cabalflags, stanzas = cabal_flags(cabal), cabal_stanzas(cabal)
