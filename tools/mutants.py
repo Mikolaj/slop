@@ -2096,6 +2096,16 @@ MUTANTS = [
     ('cg-read code under an object symbol read as data', 'cg-read.py',
      "            out = tool([OBJDUMP, '-D', '--no-show-raw-insn',\n",
      "            out = tool([OBJDUMP, '-d', '--no-show-raw-insn',\n", ST),
+    # cg-read-06: more objdumps than the addresses need, and a block of bytes
+    # that puts the next one out of step.
+    ('cg-read an objdump for every few addresses', 'cg-read.py',
+     '        for i in range(0, len(hot), 1 << 16):\n'
+     '            part = hot[i:i + (1 << 16)]\n',
+     '        for i in range(0, len(hot), 1 << 4):\n'
+     '            part = hot[i:i + (1 << 4)]\n', by_case('cg-read-06')),
+    ('cg-read a block of bytes padded with no nops', 'cg-read.py',
+     '.ljust(CODE, NOPS[:1]) + NOPS)\n',
+     ".ljust(CODE + len(NOPS), b'\\xb8'))\n", by_case('cg-read-06')),
     # obj-diff (2026-10-30): the compiler's version and the unit ids' hashes
     # masked, and a file one side lacks reported. Each watched failing its
     # self-test before it was written down here.

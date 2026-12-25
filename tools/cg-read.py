@@ -109,7 +109,10 @@ of GHC's info tables, which sit in the code before continuations nm names
 no symbol for, falls out of step with the code after it, so a sweep from a
 symbol alone left executed instructions out and printed info-table bytes as
 instructions (cg-read-01), and a sweep over each range of executed
-addresses left heap-pointer bumps uncounted (cg-read-02).
+addresses left heap-pointer bumps uncounted (cg-read-02). allocs and kinds
+take each executed address by itself, from a file of the bytes there, no
+branch's target being printed: over a whole run of a GHC the restarts were
+thousands of objdumps, each reading the binary's symbols (cg-read-06).
 
 sweep: whether a linear sweep from LO, with no restart, decodes every
 address SAMPLES gives in [LO, HI) as an instruction start; SAMPLES is a
@@ -168,6 +171,11 @@ NOTE = ("{} carries no symbol of a module-internal procedure, so each one's"
         ' instructions count under the symbol before it;'
         ' -fexpose-internal-symbols gives them symbols')
 INSN = re.compile(r'\s+([0-9a-f]+):\s+(.*)')
+# insns' blocks: an instruction's bytes, at most 15, and as many nops as
+# bring a sweep back in step wherever the last instruction before them ends;
+# and the first line of each block.
+CODE, NOPS = 16, b'\x90' * 16
+BLOCK = re.compile(r'^ *((?:[0-9a-f]*[02468ace])?0):[ \t]+(.*)', re.M)
 BUMP = re.compile(r'add\s+\$(-?0x[0-9a-f]+),%r12$')
 INFO = re.compile(r'movq\s+\$(0x[0-9a-f]+),(?:-?0x[0-9a-f]+)?\(%r12\)')
 IMM = re.compile(r'\$(0x[0-9a-f]+)')
@@ -333,6 +341,7 @@ class Binary:
             if len(f) >= 4 and f[1] == '.text':
                 self.lo = int(f[3], 16)
                 self.hi = self.lo + int(f[2], 16)
+                self.offset = int(f[5], 16)
         if self.lo is None:
             raise Unreadable(f'{path}: objdump -h lists no .text section')
         self.syms, self.exact, self.internal = [], {}, False
@@ -410,6 +419,34 @@ class Binary:
         return {a: text[a] for a in hot if a in text}
 
 
+    def insns(self, addrs):
+        """Address -> instruction text of each of addrs, but for the target
+        of a branch or an operand relative to %rip, which is wrong here: the
+        bytes at each address decoded in a block of a file that has no
+        symbols, by one objdump for 65536 of them."""
+        with open(self.path, 'rb') as fh:
+            fh.seek(self.offset)
+            code = fh.read(self.hi - self.lo)
+        hot, text = sorted(set(addrs)), {}
+        for i in range(0, len(hot), 1 << 16):
+            part = hot[i:i + (1 << 16)]
+            with tempfile.NamedTemporaryFile() as fh:
+                for a in part:
+                    k = a - self.lo
+                    fh.write(code[k:k + CODE].ljust(CODE, NOPS[:1]) + NOPS)
+                fh.flush()
+                out = tool([OBJDUMP, '-D', '--no-show-raw-insn', '-b',
+                            'binary', '-m', 'i386:x86-64', fh.name])
+            for m in BLOCK.finditer(out):
+                k = int(m.group(1), 16) // (CODE + len(NOPS))
+                text[part[k]] = m.group(2).strip()
+            for a in part:
+                if a not in text:
+                    raise Unreadable(f'{self.path}: objdump decoded nothing'
+                                     f' at {a:#x}')
+        return text
+
+
 def counts_of(b, run):
     """RUN's counts of b, refused where none of their addresses is in b's
     text."""
@@ -436,7 +473,7 @@ def allocs(b, cnt, n, least=0.5):
         raise Unreadable(f'no instruction of {b.path} executed {least} times'
                          ' a call')
     total, bumps, objs = 0.0, [], collections.Counter()
-    for a, ins in b.decode(hot).items():
+    for a, ins in b.insns(hot).items():
         c = cnt[a]
         mb = BUMP.match(ins)
         if mb:
@@ -477,10 +514,9 @@ def kind(ins):
 def kinds(b, cnt, lo=None, hi=None):
     """Kind -> instructions, over b's text or [lo, hi)."""
     addrs = [a for a in cnt if b.inside(a) and (lo is None or lo <= a < hi)]
-    text = b.decode(addrs)
     by = collections.Counter()
-    for a in addrs:
-        by[kind(text[a]) if a in text else '?'] += cnt[a]
+    for a, ins in b.insns(addrs).items():
+        by[kind(ins)] += cnt[a]
     return by
 
 

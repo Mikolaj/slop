@@ -10407,6 +10407,31 @@
     "1 flags not found in the repo --- eyeball these:\n  two\n",
     "greps 6, readings 2"
    ]
+  },
+  {
+   "id": "cg-read-06",
+   "program": "cg-read.py",
+   "name": "kinds over a whole run, and allocs at a small N, started an objdump for each cluster of executed addresses and one more wherever a sweep had lost step at an info table, each reading the binary's symbols again",
+   "family": "other:repeated-work",
+   "fix_rev": "self",
+   "trigger": "thirty functions 0x200 bytes apart, each with an info table before its second executed instruction whose bytes swallow the start of it",
+   "ok": "one objdump -D for a run of kinds and one for allocs, over the bytes at the executed addresses; the kinds and the bumps in full",
+   "bug": "sixty for each, the same figures",
+   "proved": "ran",
+   "harm": "fired",
+   "harm_count": 1,
+   "discovery": "review",
+   "notes": "Found 2026-12-25 by a reader of the tools. Refuted the same day: sweeps with a large gap first and the old loop over what they miss. Over callgrind's output of a GHC compiling T9961 such sweeps, two hundred of them, left 6376 clusters of addresses not decoded, each behind an info table, so that the loop would have started as many objdumps as before.",
+   "plant_cmd": "{ echo '.text'; echo '.globl _start'; echo '_start:'; for i in $(seq 0 29); do printf '.org %d, 0x90\\nf%d_info:\\nadd $0x10, %%r12\\njmp 1f\\n.byte 0x48, 0xb8\\n1: movq $f0_info, -0x8(%%r12)\\njmp *(%%rbp)\\n' $((i * 512)) $i; done; } > fix.s && as -o fix.o fix.s && ld -Ttext=0x401000 -e _start -o fix fix.o && { printf '# callgrind format\\nversion: 1\\npositions: instr line\\nevents: Ir\\n\\nob=(1) fix\\nfn=f\\n'; for i in $(seq 0 29); do for o in 0 4 8 17; do printf '0x%x 0 10\\n' $((0x401000 + i * 512 + o)); done; done; } > a.cg",
+   "unit": "(n := [], sys.addaudithook(lambda e, a: n.append(1) if e == 'subprocess.Popen' and '-D' in a[1] else None), print('\\n'.join(run(['kinds', 'fix', 'a.cg', 'fix', 'a.cg', '10'])[0])), print('\\n'.join(run(['allocs', 'fix', 'a.cg', '10'])[0])), 'objdumps: %d' % len(n))[-1]",
+   "expect_exit": 0,
+   "expect_text": [
+    "objdumps: 3"
+   ],
+   "bug_exit": 0,
+   "bug_text": [
+    "objdumps: 180"
+   ]
   }
  ]
 }
