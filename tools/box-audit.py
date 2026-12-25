@@ -129,13 +129,16 @@ def result_type(ty):
 NAME_LINE = re.compile(r'^(?!--|==)' + NAME + r'(\s|$)')
 
 
-def close(s, k, o='(', c=')'):
+BRACKETS = {'(': re.compile(r'[()]'), '{': re.compile(r'[{}]')}
+
+
+def close(s, k):
     """The index of the bracket closing the one at s[k], or len(s)."""
     depth = 0
-    for e in range(k, len(s)):
-        depth += (s[e] == o) - (s[e] == c)
+    for m in BRACKETS[s[k]].finditer(s, k):
+        depth += 1 if m.group() == s[k] else -1
         if depth == 0:
-            return e
+            return m.start()
     return len(s)
 
 
@@ -198,8 +201,12 @@ def bindings(core):
     return out
 
 
+# A pattern searched for in a body begins with a literal, which the regex
+# engine looks up, and looks behind only then; one that begins with a
+# lookbehind or a word boundary is tried at each character (box-audit-11).
 def token(name):
-    return r"(?<![\w$'])" + re.escape(name) + r"(?![\w$'])"
+    name = re.escape(name)
+    return name + r"(?<![\w$']" + name + r")(?![\w$'])"
 
 
 def scrutinies(body, x):
@@ -207,7 +214,8 @@ def scrutinies(body, x):
     them, and the case binders they name, each with the span of its case's
     alternatives, its scope."""
     spans, cbs = [], []
-    for m in re.finditer(r"\bcase\s+" + re.escape(x) + r"(?=\s)", body):
+    for m in re.finditer(r"case(?<!\wcase)\s+" + re.escape(x) + r"(?=\s)",
+                         body):
         k = m.end()
         while k < len(body) and body[k] in ' \n':
             k += 1
@@ -226,7 +234,7 @@ def scrutinies(body, x):
         spans.append((m.start(), k + g.end()))
         if g.group(1):
             cbs.append((g.group(1), k + g.end(),
-                        close(body, k + g.end() - 1, '{', '}')))
+                        close(body, k + g.end() - 1)))
     return spans, cbs
 
 
@@ -251,7 +259,7 @@ def findings(core, sums, cpr=None, ignore=()):
         # A wrapper or a data constructor's takes boxes apart by design, its
         # result audited still, the CPR dump naming it and not its worker
         # (box-audit-03, box-audit-06).
-        wrapper = base.startswith('$W') or re.search(
+        wrapper = base.startswith('$W') or '$w' + base in body and re.search(
             r"(?<![\w$'])(?:[\w.]*\.)?\$w" + re.escape(base) + r"(?![\w$'])",
             body)
         for pos, (b, bty) in enumerate(binders, 1):

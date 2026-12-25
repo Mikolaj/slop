@@ -1308,8 +1308,8 @@ MUTANTS = [
      "            r\"(?<![\\w$'])(?:[\\w.]*\\.)?\\$w\" + re.escape(base) + r\"(?![\\w$'])\",\n",
      "            r\"(?!x)x\",\n", ST),
     ('box-audit a constructor\'s wrapper audited (box-audit-06)', 'box-audit.py',
-     "        wrapper = base.startswith('$W') or re.search(\n",
-     "        wrapper = False or re.search(\n", ST),
+     "        wrapper = base.startswith('$W') or '$w'",
+     "        wrapper = '$w'", ST),
     ('box-audit a wrapper\'s result passed over (box-audit-03)', 'box-audit.py',
      '        if cpr is not None and binders:\n',
      '        if cpr is not None and binders and not wrapper:\n', ST),
@@ -1353,6 +1353,25 @@ MUTANTS = [
      "        if m and not rhs[:m.start()].strip(' \\n').endswith('let'):\n", ST),
     ('box-audit a dump carrying IdInfo read (box-audit-02)', 'box-audit.py',
      "        if re.search(r'^\\[GblId', core, re.M):\n", '        if False:\n', ST),
+    # box-audit-10: a step for each character on the way to a closing bracket.
+    ('box-audit a bracket sought character by character', 'box-audit.py',
+     '    for m in BRACKETS[s[k]].finditer(s, k):\n'
+     '        depth += 1 if m.group() == s[k] else -1\n',
+     "    for m in re.compile('(?s).').finditer(s, k):\n"
+     "        depth += (m.group() == s[k]) - (m.group() == {'(': ')',\n"
+     "                                                      '{': '}'}[s[k]])\n",
+     by_case('box-audit-10')),
+    # box-audit-11: a pattern that begins with no literal, for each of the
+    # searches of a body.
+    ('box-audit a name sought by a lookbehind first', 'box-audit.py',
+     '    return name + r"(?<![\\w$\']" + name + r")(?![\\w$\'])"\n',
+     '    return r"(?<![\\w$\'])" + name + r"(?![\\w$\'])"\n',
+     by_case('box-audit-11')),
+    ('box-audit a case sought by a word boundary first', 'box-audit.py',
+     'r"case(?<!\\wcase)\\s+"', 'r"\\bcase\\s+"', by_case('box-audit-11')),
+    ('box-audit a worker sought in a body without one', 'box-audit.py',
+     "or '$w' + base in body and re.search(\n", 'or re.search(\n',
+     by_case('box-audit-11')),
     ('loop-reloads jumps to labels unread', 'loop-reloads.py',
      "JUMP = re.compile(r'^\\s+(j[a-z]+)\\s+(\\.L[\\w$.]+)\\s*$')\n",
      "JUMP = re.compile(r'^$x')\n", ST),

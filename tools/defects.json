@@ -10494,6 +10494,60 @@
     "no .dump-simpl-stats file under E;",
     "read 12"
    ]
+  },
+  {
+   "id": "box-audit-10",
+   "program": "box-audit.py",
+   "name": "a case's alternatives were walked one character at a time to their closing brace, for each case that scrutinises an argument",
+   "family": "other:repeated-work",
+   "fix_rev": "self",
+   "trigger": "a case on an argument, fifty thousand characters of alternatives to its closing brace, among them a thousand cases",
+   "ok": "a few lines run for each bracket; the same audit, exit 1",
+   "bug": "some lines run for each character, the same audit",
+   "proved": "ran",
+   "harm": "fired",
+   "harm_count": 1,
+   "discovery": "review",
+   "notes": "Found 2026-12-25 by a reader of the tools, whose audit of the dumps of orthotope's specialisation benchmark had not ended after 60 s. It took 94 s of a CPU, 65 with this mended, and most of the rest was box-audit-11's.",
+   "plant_cmd": "mkdir -p b/build/M && { printf '==================== Tidy Core ====================\\n\\n-- RHS size: {terms: 9, types: 6, coercions: 0, joins: 0/0}\\ng :: Pt -> Pt\\ng\\n  = \\\\ (p :: Pt) ->\\n      case p of wild { Pt a b ->\\n'; for i in $(seq 1000); do echo '      case Q.f a b of { __DEFAULT ->'; done; echo '      Q.mk a b'; for i in $(seq 1000); do echo '      }'; done; echo '      }'; } > b/build/M/M.dump-simpl",
+   "unit": "(n := [0], t := lambda f, e, a: (n.__setitem__(0, n[0] + (e == 'line')), t)[1], sys.settrace(t), main(['b']), sys.settrace(None), 'lines run: ' + ('fewer than the characters' if n[0] < 40000 else 'more, %d' % n[0]))[-1]",
+   "expect_exit": 0,
+   "expect_text": [
+    "M/M\targ\tg\t1\tp\tunused\tPt",
+    "lines run: fewer"
+   ],
+   "bug_exit": 0,
+   "bug_text": [
+    "M/M\targ\tg\t1\tp\tunused\tPt",
+    "lines run: more"
+   ]
+  },
+  {
+   "id": "box-audit-11",
+   "program": "box-audit.py",
+   "name": "the searches of a binding's body for its worker, for the cases on an argument and for the argument began with a lookbehind or a word boundary, which the regex engine tries at each character, where it looks a literal up",
+   "family": "other:repeated-work",
+   "fix_rev": "self",
+   "trigger": "a binding with a body of fifty thousand characters, a case on its argument, and no worker named in it",
+   "ok": "no search of the body whose pattern begins with no literal, exit 1 with the same audit",
+   "bug": "four such searches, the same audit",
+   "proved": "ran",
+   "harm": "fired",
+   "harm_count": 1,
+   "discovery": "review",
+   "notes": "Found 2026-12-25 while box-audit-10 was mended: 55 s of a CPU of the 65 left there. Over 20 MB of Core a search for an argument's name took 0.53 s and takes 0.02.",
+   "plant_cmd": "mkdir -p b/build/M && { printf '==================== Tidy Core ====================\\n\\n-- RHS size: {terms: 9, types: 6, coercions: 0, joins: 0/0}\\ng :: Pt -> Pt\\ng\\n  = \\\\ (p :: Pt) ->\\n      case p of wild { Pt a b ->\\n'; for i in $(seq 1000); do echo '      case Q.f a b of { __DEFAULT ->'; done; echo '      Q.mk a b'; for i in $(seq 1000); do echo '      }'; done; echo '      }'; } > b/build/M/M.dump-simpl",
+   "unit": "(n := [0], sys.setprofile(lambda f, e, a: n.__setitem__(0, n[0] + (e == 'call' and f.f_code.co_name in ('search', 'finditer') and f.f_globals['__name__'] == 're' and len(f.f_locals['string']) > 20000 and f.f_locals['pattern'][:2] in ('(?', '\\\\b')))), main(['b']), sys.setprofile(None), 'searches trying each character: %d' % n[0])[-1]",
+   "expect_exit": 0,
+   "expect_text": [
+    "M/M\targ\tg\t1\tp\tunused\tPt",
+    "searches trying each character: 0"
+   ],
+   "bug_exit": 0,
+   "bug_text": [
+    "M/M\targ\tg\t1\tp\tunused\tPt",
+    "searches trying each character: 4"
+   ]
   }
  ]
 }
