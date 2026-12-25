@@ -62,20 +62,25 @@ joined, which is the RULINGS a check is given. It refuses, exit 1,
 a number standing in two of the files, a LIST naming a number the second tier
 lacks or another LIST names, and an entry given two gists.
 
-item prints chat item N of the session's replies in the transcripts whole, from
-the line that opens it ("N.", "N.1." or "**N.**" at a line's start) to the next
-line opening a top-level item or the reply's end, its last two occurrences with
-their times, the newer last when a session's predecessors' transcripts are
-given before its own; exit 1 where an item is found nowhere. next prints the
-next chat item number, one past the highest top-level number the replies open a
-line with, and, given --findings, the next finding number, one past the highest
-"N. YYYY-MM-DD" opening a line of FILE, or, where FILE numbers its findings
-within sections, "S.N. YYYY-MM-DD", S.N with N one past the highest of the
-highest section; opening a new section is the caller's.
+item prints chat item N of the session's replies whole, from the line that
+opens it ("N.", "N.1." or "**N.**" at a line's start) to the next line opening
+a top-level item or the reply's end, its last two occurrences with their times,
+the newer last when a session's predecessors' transcripts are given before its
+own; exit 1 where an item is found nowhere. next prints the next chat item
+number, one past the highest top-level number that the last LAST replies with
+one open a line with, and, given --findings, the next finding number, one past
+the highest "N. YYYY-MM-DD" opening a line of FILE, or, where FILE numbers its
+findings within sections, "S.N. YYYY-MM-DD", S.N with N one past the highest
+of the highest section; opening a new section is the caller's. Both read the
+transcripts from the end, one can be gigabytes long: next as far as those
+replies, and item until it has two occurrences, or one and then LAST replies in
+a row that number lower. An old item costs seconds, and one found nowhere the
+whole of them.
 
 Exit 2: a usage error or a document that cannot be read. That the self-test
 bites is mutants.py's to show.
 """
+import itertools
 import json
 import os
 import re
@@ -161,7 +166,7 @@ def findings(docs):
 def said(path):
     """The user's words in a transcript, whitespace collapsed."""
     words = []
-    for line in open(path, encoding='utf-8'):
+    for line in open(path, encoding='utf-8', errors='replace'):
         if '"user"' not in line and '"queued_command"' not in line:
             continue
         try:
@@ -376,37 +381,54 @@ ITEM = r'(?m)^[ \t]*(?:\*\*)?%s\.(?:\d+\.)*(?:\*\*)?\s'
 # plan-check-04: only "N." was read, so a log numbering its findings S.N gave
 # next finding 1.
 FINDING = re.compile(r'(?m)^(\d+)(?:\.(\d+))?\. 20\d\d-\d\d-\d\d\b')
+# The replies that say where the numbering stands: more than one, since
+# a reply can lapse and start again from 1.
+LAST = 20
 
 
 def replies(paths):
-    """(timestamp, text) of every text block of the assistant's messages,
-    in the transcripts' order."""
-    for p in paths:
-        for line in open(p, encoding='utf-8'):
-            if '"assistant"' not in line:
+    """(timestamp, text) of every text block of the session's replies, the
+    newest first, the transcripts read from the end (plan-check-05)."""
+    for p in reversed(paths):
+        for line in common.lines_backwards(p):
+            if b'"assistant"' not in line:
                 continue
             try:
                 o = json.loads(line)
             except ValueError:
                 continue
-            if o.get('type') != 'assistant':
+            if o.get('type') != 'assistant' or o.get('isSidechain'):
                 continue
-            for b in (o.get('message') or {}).get('content') or []:
+            for b in reversed((o.get('message') or {}).get('content') or []):
                 if isinstance(b, dict) and b.get('type') == 'text':
                     yield o.get('timestamp') or '', b.get('text', '')
 
 
 TOP = re.compile(r'(?m)^(?:\*\*)?\d+\.(?:\*\*)?\s')
+ANY = re.compile(ITEM % r'(\d+)')
+
+
+def highest(text):
+    """The highest top-level number that TEXT opens a line with, or None."""
+    return max((int(m.group(1)) for m in ANY.finditer(text)), default=None)
 
 
 def items(paths, nums):
     """{N: [item N whole, from its first line to the next line opening
-    a top-level item or the reply's end, each reply that opens it]}."""
+    a top-level item or the reply's end, the last two replies that open it,
+    the newer last]}."""
     pats = {n: re.compile(ITEM % re.escape(n)) for n in nums}
     hits = {n: [] for n in nums}
+    lower = 0
     for ts, text in replies(paths):
-        for n, p in pats.items():
-            m = p.search(text)
+        want = [n for n in nums if len(hits[n]) < 2]
+        if not want or lower >= LAST and all(hits.values()):
+            break
+        top = highest(text)
+        if top is not None:
+            lower = lower + 1 if top < min(map(int, want)) else 0
+        for n in want:
+            m = pats[n].search(text)
             if m:
                 stamp = ts[:16].replace('T', ' ')
                 first = text.find('\n', m.start())
@@ -414,14 +436,14 @@ def items(paths, nums):
                 hits[n].append(f'--- item {n}, reply at {stamp} UTC\n'
                                + text[m.start():e.start() if e else None]
                                .rstrip())
-    return hits
+    return {n: h[::-1] for n, h in hits.items()}
 
 
 def next_numbers(paths, findings_path=None):
     """(the next finding number or None, the next chat item number)."""
-    top = re.compile(ITEM % r'(\d+)')
-    item = max((int(m.group(1)) for _, text in replies(paths)
-                for m in top.finditer(text)), default=0)
+    tops = (t for t in map(highest, (text for _, text in replies(paths)))
+            if t is not None)
+    item = max(itertools.islice(tops, LAST), default=0)
     fin = None
     if findings_path:
         got = FINDING.findall(open(findings_path, encoding='utf-8').read())
@@ -466,13 +488,14 @@ def subcommand(argv):
     rest, o = options(argv, {'--transcript': 1, '--findings': 1})
     if not o['--transcript']:
         raise Refused(f'{cmd} wants --transcript')
-    common.require_readable(o['--transcript'] + o['--findings'])
+    common.require_there(o['--transcript'])
+    common.require_readable(o['--findings'])
     if cmd == 'item':
         if not rest or not all(x.isdigit() for x in rest):
             raise Refused('item wants chat item numbers')
         hits = items(o['--transcript'], rest)
         for n in rest:
-            print('\n'.join(hits[n][-2:]) if hits[n]
+            print('\n'.join(hits[n]) if hits[n]
                   else f'--- item {n}: not found')
         return 0 if all(hits.values()) else 1
     if rest or len(o['--findings']) > 1:
@@ -666,6 +689,38 @@ def self_test_subcommands():
                 '20.2. The last of twenty.') or '21.' in got[0]:
             bad.append(f'FAIL: item 20 printed as {got!r:.200}...'
                        f'{got[0][-80:] if got else ""!r}')
+        # plan-check-05: the transcripts are read from the end and no further
+        # than the answer needs, a subagent's replies among them no session's.
+        old, new = (os.path.join(t, f'{x}.jsonl') for x in ('old', 'new'))
+        for path, rows in (
+                (old, ['900. A lapse.', '29. Early.', '30. First.']
+                 + ['5. Low.'] * 500),
+                (new, ['30. Second.\n31. Once.', 'No number.', '1. A lapse.',
+                       '40. ' + 'long ' * 300000, '30. Third.'])):
+            with open(path, 'w') as f:
+                f.write(''.join(json.dumps(
+                    {'type': 'assistant', 'isSidechain': side, 'message': {
+                        'content': [{'type': 'text', 'text': text}]}}) + '\n'
+                    for text in rows for side in (True, False)))
+        got = {n: [h.split('\n')[1] for h in hs] for n, hs in
+               items([old, new], ['30', '31', '29', '900', '77']).items()}
+        if got != {'30': ['30. Second.', '30. Third.'], '31': ['31. Once.'],
+                   '29': ['29. Early.'], '900': ['900. A lapse.'], '77': []}:
+            bad.append(f'FAIL: items over two transcripts gave {got}')
+        read, lines = common.lines_backwards, []
+        common.lines_backwards = lambda p: (
+            lines.append(x) or x for x in read(p))
+        try:
+            for what, run, want in (
+                    ('next', lambda: next_numbers([old, new])[1], 41),
+                    ('item', lambda: len(items([old, new], ['31'])['31']), 1)):
+                lines.clear()
+                got = run()
+                if got != want or len(lines) > 100:
+                    bad.append(f'FAIL: {what} over two transcripts gave {got},'
+                               f' {len(lines)} lines read')
+        finally:
+            common.lines_backwards = read
     return bad
 
 
@@ -707,7 +762,8 @@ def main(argv):
     if not argv:
         print(__doc__.split('\n\n')[1], file=sys.stderr)
         return 2
-    common.require_readable(argv + reads + ([tr] if tr else []))
+    common.require_there([tr] if tr else [])
+    common.require_readable(argv + reads)
     docs = [(p, open(p, encoding='utf-8').read()) for p in argv]
     out, bad = findings(docs)
     print('\n'.join(out))

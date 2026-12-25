@@ -10295,6 +10295,54 @@
    ],
    "bug_exit": 2,
    "bug_absent": "it ran"
+  },
+  {
+   "id": "plan-check-05",
+   "program": "plan-check.py",
+   "name": "next and item read every transcript whole, and first took each into memory at once to see that it is UTF-8, so that a session of gigabytes cost seconds a call and, under a limit of memory, had no answer",
+   "family": "other:cost-grows-with-the-session",
+   "fix_rev": "self",
+   "trigger": "next on a transcript of 3 GB, all but its last five replies a hole in the file, with 1 GB of data allowed",
+   "ok": "next chat item 306, from the end of the file",
+   "bug": "MemoryError, exit 1",
+   "proved": "ran",
+   "harm": "fired",
+   "discovery": "in-use",
+   "notes": "2026-12-25: dist-ghcho's transcript of 1.9 GB took more than the 12 GB that session-limits.py allows a process; the session had run next for weeks. That item goes no further back than it needs is the self-test's.",
+   "plant_cmd": "python3 -c \"import json; f = open('s.jsonl', 'wb'); f.truncate(3 << 30); f.seek(0, 2); f.write(('\\n' + ''.join(json.dumps({'type': 'assistant', 'timestamp': '2026-12-25T10:00:00Z', 'message': {'content': [{'type': 'text', 'text': '%d. A.' % n}]}}) + '\\n' for n in range(286, 306))).encode())\"",
+   "expect_exit": 0,
+   "expect_text": [
+    "next chat item 306"
+   ],
+   "bug_exit": 1,
+   "bug_text": "MemoryError",
+   "unit": "__import__('resource').setrlimit(__import__('resource').RLIMIT_DATA, (10**9, 10**9)) or main(['next', '--transcript', r'{tmp}/s.jsonl'])"
+  },
+  {
+   "id": "ctx-size-07",
+   "program": "ctx-size.py",
+   "name": "each call read the ends of all the session's transcripts, every agent's that had ever run, and again at each re-read, so that its cost grew with the session, and a call long ended could count as running",
+   "family": "other:cost-grows-with-the-session",
+   "fix_rev": "self",
+   "trigger": "session S1 with a call holding heron and no result in agent-old.jsonl, last written an hour ago, and the running call in agent-new.jsonl",
+   "ok": "context 222 tokens (agent-new.jsonl), exit 0: the old one is not read",
+   "bug": "'heron' in 2 transcripts, not one, exit 2",
+   "proved": "ran",
+   "harm": "fired",
+   "discovery": "in-use",
+   "notes": "2026-12-25: with the transcripts of 2092 agents a call read 4.2 GB and took 19 s of a CPU, and the agents make one at each wake. Found while plan-check-05 was mended.",
+   "plant_cmd": "mkdir -p .claude/projects/p/S1/subagents && cd .claude/projects/p/S1/subagents && echo '{\"type\":\"assistant\",\"message\":{\"id\":\"t1\",\"usage\":{\"input_tokens\":2,\"cache_creation_input_tokens\":20,\"cache_read_input_tokens\":900},\"content\":[{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"Bash\",\"input\":{\"command\":\"ctx-size.py heron\"}}]}}' > agent-old.jsonl && touch -d '1 hour ago' agent-old.jsonl && echo '{\"type\":\"assistant\",\"message\":{\"id\":\"t2\",\"usage\":{\"input_tokens\":2,\"cache_creation_input_tokens\":20,\"cache_read_input_tokens\":200},\"content\":[{\"type\":\"tool_use\",\"id\":\"t2\",\"name\":\"Bash\",\"input\":{\"command\":\"ctx-size.py heron\"}}]}}' > agent-new.jsonl",
+   "env": {
+    "HOME": "{tmp}",
+    "CLAUDE_CODE_SESSION_ID": "S1"
+   },
+   "invoke": [
+    "heron"
+   ],
+   "expect_exit": 0,
+   "expect_text": "context 222 tokens (agent-new.jsonl)",
+   "bug_exit": 2,
+   "bug_text": "'heron' in 2 transcripts, not one"
   }
  ]
 }

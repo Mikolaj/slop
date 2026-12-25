@@ -9,19 +9,19 @@ live in ~/slop/tools and serve every repository in ~/slop from outside;
 repo_config reads that repository's settings for check-doc-refs.py and
 check-plan-citations.py, tools/check-doc-refs.config.py and its like;
 require_readable the four that kept a copy of it each, check-doc-examples.py,
-check-doc-refs.py, check-plan-citations.py and heading-outline.py; and
-fence_scan those that must tell fenced code from prose:
-check-doc-examples.py, check-doc-refs.py, check-doc-wrap.py,
+check-doc-refs.py, check-plan-citations.py and heading-outline.py;
+lines_backwards serves plan-check.py and ctx-size.py, which look for the
+newest entries of transcripts; and fence_scan those that must tell fenced
+code from prose: check-doc-examples.py, check-doc-refs.py, check-doc-wrap.py,
 heading-outline.py and check-plan-citations.py. The first four once kept a
-fence tracker each, and each tracker was fixed for the same defects
-separately (check-doc-refs-05,
-check-doc-wrap-06, heading-outline-03), one of them never
+fence tracker each, and each tracker was fixed for the same defects separately
+(check-doc-refs-05, check-doc-wrap-06, heading-outline-03), one of them never
 (check-doc-examples-06). headings returns a document's headings, ATX and
 Setext, for heading-outline.py and check-doc-refs.py, and blocks tells its
-indented code from prose, measured from the content of the innermost list
-item, for check-doc-refs.py and check-doc-wrap.py: each had a reader of
-its own, and each lacked a case another had (heading-outline-07,
-check-doc-refs-14, check-doc-wrap-11).
+indented code from prose, measured from the content of the innermost list item,
+for check-doc-refs.py and check-doc-wrap.py: each had a reader of its own,
+and each lacked a case another had (heading-outline-07, check-doc-refs-14,
+check-doc-wrap-11).
 
 bucket sorts a profile's functions into the collector's, the RTS's with
 libc's, and the program's own, and zdecode and demangle make a GHC symbol
@@ -222,6 +222,36 @@ def repo_config(checker, defaults):
     return {**defaults, **got}
 
 
+def require_there(paths):
+    """Exit 2 where one of PATHS is no file, reading none of them: what
+    require_readable asks of a file too large to read whole."""
+    for p in paths:
+        if not os.path.isfile(p):
+            print(f"no such document: {p}", file=sys.stderr)
+            sys.exit(2)
+
+
+def lines_backwards(path, block=1 << 20):
+    """The lines of PATH as bytes, the last first, read from its end BLOCK
+    bytes at a time and no further than the caller goes. For a transcript,
+    whose newest entries are its last ones and which can be gigabytes
+    long."""
+    with open(path, "rb") as fh:
+        pos = fh.seek(0, 2)
+        held = []
+        while pos > 0:
+            n = min(block, pos)
+            pos -= n
+            fh.seek(pos)
+            parts = fh.read(n).split(b"\n")
+            if len(parts) > 1:
+                yield parts[-1] + b"".join(reversed(held))
+                yield from reversed(parts[1:-1])
+                held = []
+            held.append(parts[0])
+        yield b"".join(reversed(held))
+
+
 def require_readable(paths):
     """Exit cleanly on a mistyped name, or a document that is not UTF-8,
     rather than with a traceback (check-doc-examples-08,
@@ -231,9 +261,7 @@ def require_readable(paths):
     it ran and found something.
     """
     for p in paths:
-        if not os.path.isfile(p):
-            print(f"no such document: {p}", file=sys.stderr)
-            sys.exit(2)
+        require_there([p])
         try:
             with open(p, encoding="utf-8") as fh:
                 fh.read()

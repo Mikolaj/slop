@@ -30,10 +30,12 @@ one that waits for a job can be silent for an hour; the first line counts those
 and names the largest. With --cap, one listed with more than N tokens is marked
 OVER and the exit is 3, else 0; none to list exits 2.
 
-Only the transcripts of CLAUDE_CODE_SESSION_ID's session are searched where
-it is set, a subagent's Bash carrying its parent session's, and of each only
-its last TAIL bytes, the call being its newest entry; --agents reads the whole
-of those that it lists.
+Only the transcripts of CLAUDE_CODE_SESSION_ID's session are searched where it
+is set, a subagent's Bash carrying its parent session's: those written in the
+last RECENT seconds, a call in the foreground lasting ten minutes at most, and
+of each only its last TAIL bytes, the call being its newest entry. A session
+can have thousands of agents behind it. --agents reads the whole of those that
+it lists, and of the others the end, back to the last request.
 """
 
 import contextlib
@@ -44,8 +46,12 @@ import sys
 import tempfile
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import common  # noqa: E402
+
 ROOT = os.path.expanduser('~/.claude/projects')
 TAIL = 8 << 20
+RECENT = 900
 STUB = 'Command running in background with ID: '
 SETTLE, RETRY, POLL = 0.5, 3.0, 0.15
 
@@ -66,6 +72,11 @@ def transcripts(root, session):
     return (glob.glob(os.path.join(root, '*', s + '.jsonl'))
             + glob.glob(os.path.join(root, '*', s, 'subagents', '**',
                                      'agent-*.jsonl'), recursive=True))
+
+
+def silence(path):
+    """The seconds since the transcript at PATH was last written."""
+    return time.time() - os.path.getmtime(path)
 
 
 def text_from(path, size=None):
@@ -130,7 +141,8 @@ def run(word, cap, root, session, out, settle=SETTLE, retry=RETRY):
     deadline = time.monotonic() + retry
     while True:
         hits = [(p, n) for p in transcripts(root, session)
-                for n in [context_of(p, word)] if n is not None]
+                if silence(p) < RECENT for n in [context_of(p, word)]
+                if n is not None]
         if hits or time.monotonic() >= deadline:
             break
         time.sleep(POLL)
@@ -147,11 +159,21 @@ def run(word, cap, root, session, out, settle=SETTLE, retry=RETRY):
     return 3 if over else 0
 
 
-def agent(path, size=None):
+def last_input(path):
+    """The input tokens of the last request in the transcript at PATH, read
+    from its end; 0 where it has none."""
+    for line in common.lines_backwards(path, 1 << 16):
+        for d in entries(line.decode('utf-8', 'replace'), '"usage"'):
+            if input_of(d):
+                return input_of(d)
+    return 0
+
+
+def agent(path):
     """(input tokens of its last request, its requests, its first words) of
-    the agent whose transcript is at PATH, or of its last SIZE bytes; a
-    request has an entry for each block of its reply, all with one id."""
-    text = text_from(path, size)
+    the agent whose transcript is at PATH; a request has an entry for each
+    block of its reply, all with one id."""
+    text = text_from(path)
     sizes = {d['message'].get('id'): input_of(d)
              for d in entries(text, '"usage"') if input_of(d)}
     first = next((text_of(d['message']) for d in entries(text, '"user"')), '')
@@ -166,13 +188,11 @@ def agents(cap, minutes, root, session, out):
         name = os.path.basename(path)[:-len('.jsonl')]
         if not name.startswith('agent-'):
             continue
-        idle = (time.time() - os.path.getmtime(path)) / 60
+        idle = silence(path) / 60
         if idle <= minutes:
             rows.append((*agent(path), name))
-            continue
-        # Many, so the end alone, unless the last request is before it.
-        size = agent(path, 200000)[0] or agent(path)[0]
-        silent.append((size, idle, name[6:]))
+        else:
+            silent.append((last_input(path), idle, name[6:]))
     print(f'{len(rows)} agents wrote in the last {minutes:g} minutes; '
           f'left out: {len(silent)}'
           + (', the largest with {} tokens, silent for {:.0f} minutes, {}'
@@ -187,7 +207,7 @@ def agents(cap, minutes, root, session, out):
 
 
 def self_test():
-    """A session's main transcript and five subagents', the word in one
+    """A session's main transcript and six subagents', the word in one
     subagent's running Bash call, in another's finished one and in the main
     transcript's brief and Monitor command: the running call's sum
     is printed, the cap judged both ways, and an absent word or one in two
@@ -235,6 +255,11 @@ def self_test():
                              [{'type': 'text', 'text': STUB + 'b2.'}]) + '\n')
         with open(os.path.join(sess, 'subagents', 'agent-e.jsonl'), 'w') as f:
             f.write(entry('w4', 4, 4, 4) + '\n')
+        # ctx-size-07: one that has been silent for longer than a call lasts.
+        long_ago = os.path.join(sess, 'subagents', 'agent-j.jsonl')
+        with open(long_ago, 'w') as f:
+            f.write(entry('w1', 9, 9, 9) + '\n')
+        os.utime(long_ago, (time.time() - 3600,) * 2)
         flow = os.path.join(sess, 'subagents', 'workflows', 'wf_1')
         os.makedirs(flow)
         with open(os.path.join(flow, 'agent-i.jsonl'), 'w') as f:
