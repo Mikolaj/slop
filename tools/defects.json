@@ -10020,6 +10020,89 @@
    "expect_text": "not JSON",
    "bug_exit": 1,
    "bug_text": "JSONDecodeError"
+  },
+  {
+   "id": "ctx-size-04",
+   "program": "ctx-size.py",
+   "name": "an agent of a workflow, whose transcript is in subagents/workflows/ID, was refused as in no transcript, only those right in subagents being searched",
+   "family": "unverified-state",
+   "fix_rev": "self",
+   "trigger": "session S1 with the call `ctx-size.py --cap 300000 heron` running in subagents/workflows/wf_1/agent-flow.jsonl",
+   "ok": "context 222 tokens (agent-flow.jsonl), exit 0",
+   "bug": "'heron' in 0 transcripts, not one, exit 2",
+   "proved": "ran",
+   "harm": "latent",
+   "discovery": "review",
+   "notes": "Found on 2026-12-25 while --agents, which lists the agents of workflows too, came to share the search. Whether an agent of a workflow has called the tool is not known.",
+   "plant_cmd": "mkdir -p .claude/projects/p/S1/subagents/workflows/wf_1 && cat > .claude/projects/p/S1/subagents/workflows/wf_1/agent-flow.jsonl <<'EOF'\n{\"type\":\"assistant\",\"message\":{\"id\":\"m1\",\"usage\":{\"input_tokens\":2,\"cache_creation_input_tokens\":20,\"cache_read_input_tokens\":200},\"content\":[{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"Bash\",\"input\":{\"command\":\"ctx-size.py --cap 300000 heron\"}}]}}\nEOF",
+   "env": {
+    "HOME": "{tmp}",
+    "CLAUDE_CODE_SESSION_ID": "S1"
+   },
+   "invoke": [
+    "--cap",
+    "300000",
+    "heron"
+   ],
+   "expect_exit": 0,
+   "expect_text": "context 222 tokens (agent-flow.jsonl)",
+   "bug_exit": 2,
+   "bug_text": "'heron' in 0 transcripts, not one"
+  },
+  {
+   "id": "ctx-size-05",
+   "program": "ctx-size.py",
+   "name": "a transcript was cut into lines at every line separator Unicode has, so that a tool_result with a U+2028 in it, which JSON leaves as it is, was in two pieces and neither was read: the call that had ended counted as running",
+   "family": "scan-for-parse",
+   "fix_rev": "self",
+   "trigger": "agent-old.jsonl of session S1 with a call holding heron and its result, whose text has a U+2028; agent-new.jsonl with the running call",
+   "ok": "context 222 tokens (agent-new.jsonl), exit 0",
+   "bug": "'heron' in 2 transcripts, not one, exit 2",
+   "proved": "ran",
+   "harm": "latent",
+   "discovery": "review",
+   "notes": "Found on 2026-12-25 while the reading of lines became one function for both modes. A result that prints such a character is rare.",
+   "plant_cmd": "mkdir -p .claude/projects/p/S1/subagents && cat > .claude/projects/p/S1/subagents/agent-old.jsonl <<'EOF'\n{\"type\":\"assistant\",\"message\":{\"id\":\"m1\",\"usage\":{\"input_tokens\":2,\"cache_creation_input_tokens\":20,\"cache_read_input_tokens\":200},\"content\":[{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"Bash\",\"input\":{\"command\":\"ctx-size.py --cap 300000 heron\"}}]}}\nEOF\nprintf '%s\\342\\200\\250%s\\n' '{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"t1\",\"content\":\"a' 'b\"}]}}' >> .claude/projects/p/S1/subagents/agent-old.jsonl\ncat > .claude/projects/p/S1/subagents/agent-new.jsonl <<'EOF'\n{\"type\":\"assistant\",\"message\":{\"id\":\"m2\",\"usage\":{\"input_tokens\":2,\"cache_creation_input_tokens\":20,\"cache_read_input_tokens\":200},\"content\":[{\"type\":\"tool_use\",\"id\":\"t2\",\"name\":\"Bash\",\"input\":{\"command\":\"ctx-size.py --cap 300000 heron\"}}]}}\nEOF",
+   "env": {
+    "HOME": "{tmp}",
+    "CLAUDE_CODE_SESSION_ID": "S1"
+   },
+   "invoke": [
+    "--cap",
+    "300000",
+    "heron"
+   ],
+   "expect_exit": 0,
+   "expect_text": "context 222 tokens (agent-new.jsonl)",
+   "bug_exit": 2,
+   "bug_text": "'heron' in 2 transcripts, not one"
+  },
+  {
+   "id": "ctx-size-06",
+   "program": "ctx-size.py",
+   "name": "the list of the agents ended in a traceback when the last line of a transcript, half written as it was read, ended inside a letter",
+   "family": "unverified-state",
+   "fix_rev": "self",
+   "trigger": "agent-half.jsonl ending in the first byte of a two-byte letter",
+   "ok": "the agent is listed, exit 0",
+   "bug": "UnicodeDecodeError, exit 1",
+   "proved": "ran",
+   "harm": "latent",
+   "discovery": "review",
+   "no_audit": "other:fixed-before-the-program-entered-this-tree",
+   "notes": "In the script of a session that --agents took the place of; watched there on 2026-12-25 with this transcript.",
+   "plant_cmd": "mkdir -p .claude/projects/p/S1/subagents && printf '%s\\n%s\\n%s\\305' '{\"type\":\"user\",\"message\":{\"content\":\"You\"}}' '{\"type\":\"assistant\",\"message\":{\"id\":\"m1\",\"usage\":{\"input_tokens\":2,\"cache_creation_input_tokens\":20,\"cache_read_input_tokens\":200},\"content\":[{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"Bash\",\"input\":{\"command\":\"ctx-size.py --cap 300000 heron\"}}]}}' '{\"type\":\"user\",\"message\":{\"content\":\"' > .claude/projects/p/S1/subagents/agent-half.jsonl",
+   "env": {
+    "HOME": "{tmp}",
+    "CLAUDE_CODE_SESSION_ID": "S1"
+   },
+   "invoke": [
+    "--agents"
+   ],
+   "expect_exit": 0,
+   "expect_text": "222 tokens    1 requests  half  You",
+   "bug_exit": 1,
+   "bug_text": "UnicodeDecodeError"
   }
  ]
 }

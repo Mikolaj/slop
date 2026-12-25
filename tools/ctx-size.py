@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Print the context, in tokens, of the conversation whose Bash call runs this:
-a main session's or a subagent's.
+"""Print the context, in tokens, of the conversation whose Bash call runs this,
+a main session's or a subagent's; or, with --agents, of each agent of the
+session.
 
     ctx-size.py [--cap N] WORD
+    ctx-size.py [--cap N] --agents [--minutes M]
 
 WORD is a word fresh to the call, typed literally in its command line, not
 a shell expansion, which the transcript records unexpanded. The harness
@@ -21,11 +23,20 @@ which is what each later call of that conversation re-reads.
 With --cap, a context over N tokens adds "over the cap" and exits 3, else 0;
 such a call in no transcript, or in more than one, exits 2.
 
+--agents lists the session's agents, a workflow's too, the largest first: the
+input of each one's last request, its requests, its name and its first words.
+One that has written nothing for M minutes is left out, 70 by default, since
+one that waits for a job can be silent for an hour; the first line counts those
+and names the largest. With --cap, one listed with more than N tokens is marked
+OVER and the exit is 3, else 0; none to list exits 2.
+
 Only the transcripts of CLAUDE_CODE_SESSION_ID's session are searched where
 it is set, a subagent's Bash carrying its parent session's, and of each only
-its last TAIL bytes, the call being its newest entry.
+its last TAIL bytes, the call being its newest entry; --agents reads the whole
+of those that it lists.
 """
 
+import contextlib
 import glob
 import json
 import os
@@ -40,7 +51,8 @@ SETTLE, RETRY, POLL = 0.5, 3.0, 0.15
 
 
 def text_of(c):
-    """The text of tool_result C's content, a string or a list of blocks."""
+    """The text of the content of C, a tool_result or a message: a string or
+    a list of blocks."""
     r = c.get('content')
     if isinstance(r, list):
         return ''.join(b.get('text', '') for b in r if isinstance(b, dict))
@@ -48,11 +60,41 @@ def text_of(c):
 
 
 def transcripts(root, session):
-    if session:
-        return (glob.glob(os.path.join(root, '*', session + '.jsonl'))
-                + glob.glob(os.path.join(root, '*', session, 'subagents',
-                                         '*.jsonl')))
-    return glob.glob(os.path.join(root, '**', '*.jsonl'), recursive=True)
+    """The session's transcript and its agents', those of a workflow a
+    directory further down; every session's where SESSION is not known."""
+    s = session or '*'
+    return (glob.glob(os.path.join(root, '*', s + '.jsonl'))
+            + glob.glob(os.path.join(root, '*', s, 'subagents', '**',
+                                     'agent-*.jsonl'), recursive=True))
+
+
+def text_from(path, size=None):
+    """The text of the transcript at PATH, or of its last SIZE bytes."""
+    with open(path, 'rb') as f:
+        f.seek(max(0, os.path.getsize(path) - size) if size else 0)
+        return f.read().decode('utf-8', 'replace')
+
+
+def entries(text, *marks):
+    """The entries with a message of the transcript lines TEXT that hold one
+    of MARKS. A line that is no JSON is passed over: the last can be half
+    written, and the first of a tail is cut."""
+    for line in text.split('\n'):
+        if any(m in line for m in marks):
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(d, dict) and isinstance(d.get('message'), dict):
+                yield d
+
+
+def input_of(d):
+    """The input tokens of the request that made entry D, 0 where none did."""
+    u = d['message'].get('usage') or {}
+    return sum(u.get(k) or 0 for k in ('input_tokens',
+                                       'cache_creation_input_tokens',
+                                       'cache_read_input_tokens'))
 
 
 def runs_word(d, word):
@@ -69,31 +111,16 @@ def runs_word(d, word):
 def context_of(path, word):
     """The input tokens of the last Bash call in PATH's tail whose command
     holds WORD and which has no tool_result there but a STUB, or None."""
-    with open(path, 'rb') as f:
-        f.seek(max(0, os.path.getsize(path) - TAIL))
-        tail = f.read().decode('utf-8', 'replace')
     calls, done = [], set()
-    for line in tail.splitlines():
-        if word not in line and 'tool_result' not in line:
-            continue
-        try:
-            d = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(d, dict) or not isinstance(d.get('message'), dict):
-            continue
+    for d in entries(text_from(path, TAIL), word, 'tool_result'):
         content = d['message'].get('content')
         if isinstance(content, list):
             done.update(c.get('tool_use_id') for c in content
                         if isinstance(c, dict)
                         and c.get('type') == 'tool_result'
                         and not text_of(c).startswith(STUB))
-        u = d['message'].get('usage')
-        if u:
-            calls += [(i, u.get('input_tokens', 0)
-                       + u.get('cache_creation_input_tokens', 0)
-                       + u.get('cache_read_input_tokens', 0))
-                      for i in runs_word(d, word)]
+        if d['message'].get('usage'):
+            calls += [(i, input_of(d)) for i in runs_word(d, word)]
     pending = [n for i, n in calls if i not in done]
     return pending[-1] if pending else None
 
@@ -120,6 +147,45 @@ def run(word, cap, root, session, out, settle=SETTLE, retry=RETRY):
     return 3 if over else 0
 
 
+def agent(path, size=None):
+    """(input tokens of its last request, its requests, its first words) of
+    the agent whose transcript is at PATH, or of its last SIZE bytes; a
+    request has an entry for each block of its reply, all with one id."""
+    text = text_from(path, size)
+    sizes = {d['message'].get('id'): input_of(d)
+             for d in entries(text, '"usage"') if input_of(d)}
+    first = next((text_of(d['message']) for d in entries(text, '"user"')), '')
+    return ([*sizes.values()] or [0])[-1], len(sizes), ' '.join(
+        first.split())[:70]
+
+
+def agents(cap, minutes, root, session, out):
+    """List the agents as the usage says; the exit code."""
+    rows, silent = [], []
+    for path in transcripts(root, session):
+        name = os.path.basename(path)[:-len('.jsonl')]
+        if not name.startswith('agent-'):
+            continue
+        idle = (time.time() - os.path.getmtime(path)) / 60
+        if idle <= minutes:
+            rows.append((*agent(path), name))
+            continue
+        # Many, so the end alone, unless the last request is before it.
+        size = agent(path, 200000)[0] or agent(path)[0]
+        silent.append((size, idle, name[6:]))
+    print(f'{len(rows)} agents wrote in the last {minutes:g} minutes; '
+          f'left out: {len(silent)}'
+          + (', the largest with {} tokens, silent for {:.0f} minutes, {}'
+             .format(*max(silent)) if silent else ''), file=out)
+    over = 0
+    for size, requests, first, name in sorted(rows, reverse=True):
+        past = cap is not None and size > cap
+        over += past
+        print(f'{"OVER" * past:5}{size:7} tokens {requests:4} requests  '
+              f'{name[6:]}  {first}', file=out)
+    return 2 if not rows else 3 if over else 0
+
+
 def self_test():
     """A session's main transcript and five subagents', the word in one
     subagent's running Bash call, in another's finished one and in the main
@@ -129,7 +195,8 @@ def self_test():
     as a string or as a text block, is running. Those read with no wait;
     a caller's entry appended after the tool started is waited for, by the
     re-reads where no other running call holds its word and by the first
-    wait where one does."""
+    wait where one does. An agent of a workflow is found, and a result with
+    a line separator in it read. Then --agents over a second session's."""
     import io
     import threading
     with tempfile.TemporaryDirectory() as root:
@@ -168,6 +235,12 @@ def self_test():
                              [{'type': 'text', 'text': STUB + 'b2.'}]) + '\n')
         with open(os.path.join(sess, 'subagents', 'agent-e.jsonl'), 'w') as f:
             f.write(entry('w4', 4, 4, 4) + '\n')
+        flow = os.path.join(sess, 'subagents', 'workflows', 'wf_1')
+        os.makedirs(flow)
+        with open(os.path.join(flow, 'agent-i.jsonl'), 'w') as f:
+            f.write(entry('w7', 1, 1, 5) + '\n' + entry('w8', 1, 1, 6) + '\n'
+                    + result('w8-1-1-6-Bash', 'a\u2028b').replace(
+                        '\\u2028', '\u2028') + '\n')
         checks = [
             (('w1', None), 0, 'context 252003 tokens (agent-a.jsonl)'),
             (('w1', 250000), 3, 'context 252003 tokens (agent-a.jsonl), over the cap of 250000'),
@@ -176,6 +249,8 @@ def self_test():
             (('w0', None), 2, "ctx-size: 'w0' in 2 transcripts"),
             (('w3', None), 0, 'context 24 tokens (agent-d.jsonl)'),
             (('w4', None), 2, "ctx-size: 'w4' in 2 transcripts"),
+            (('w7', None), 0, 'context 7 tokens (agent-i.jsonl)'),
+            (('w8', None), 2, "ctx-size: 'w8' in 0 transcripts"),
         ]
         bad = 0
         for (word, cap), rc, want in checks:
@@ -210,6 +285,56 @@ def self_test():
         if run('w2', None, root, 'S2', out, 0, 0) != 2:
             print('FAIL: another session searched')
             bad += 1
+
+        def write(name, requests, size, minutes, big=0):
+            path = os.path.join(root, 'proj', 'S3', 'subagents',
+                                f'{name}.jsonl')
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            lines = [{'type': 'user', 'message': {'content': [
+                {'type': 'text', 'text': f'You are\n{name[-4:]}'}]}}] + [
+                {'type': 'assistant', 'message': {'id': f'm{i}', 'usage': {
+                    'input_tokens': 1, 'cache_read_input_tokens':
+                    size - requests + i}}}
+                for i in range(requests) for _ in range(3)] + [
+                result('t', 'x' * big)] * bool(big)
+            with open(path, 'wb') as f:  # the last line cut inside a letter
+                f.write(b''.join((d if isinstance(d, str) else json.dumps(d))
+                                 .encode() + b'\n' for d in lines)
+                        + b'{"type":"user","message":{"content":"\xc5')
+            os.utime(path, (time.time() - 60 * minutes,) * 2)
+        write('../../S3', 9, 700000, 0)
+        write('agent-busy', 22, 100000, 0)
+        write('agent-wait', 5, 513000, 40)
+        write('agent-done', 4, 520000, 200, 300000)
+        write('agent-tiny', 2, 1000, 300)
+        write('workflows/wf_1/agent-flow', 1, 100001, 10)
+        write('workflows/wf_1/journal', 1, 900000, 10)
+        left = (', the largest with 520000 tokens, silent for 200 minutes,'
+                ' done\n')
+        wait = ' 513000 tokens    5 requests  wait  You are wait\n'
+        rest = ('      100001 tokens    1 requests  flow  You are flow\n'
+                '      100000 tokens   22 requests  busy  You are busy\n')
+        three = '3 agents wrote in the last 70 minutes; left out: 2' + left
+        for sess, cap, minutes, rc, want in (
+                ('S3', 450000, 70, 3, three + 'OVER ' + wait + rest),
+                ('S3', 513000, 70, 0, three + '     ' + wait + rest),
+                ('S3', None, 70, 0, three + '     ' + wait + rest),
+                ('S3', 450000, 30, 0, '2 agents wrote in the last 30 minutes;'
+                 ' left out: 3' + left + rest),
+                ('S4', None, 70, 2, '0 agents wrote in the last 70 minutes;'
+                 ' left out: 0\n')):
+            out = io.StringIO()
+            got = agents(cap, minutes, root, sess, out)
+            if (got, out.getvalue()) != (rc, want):
+                print(f'FAIL agents of {sess}, {cap}, {minutes}: exit {got},\n'
+                      + out.getvalue())
+                bad += 1
+    for argv in (['--agents', 'w1'], ['--agents', '--minutes'],
+                 ['--agents', '--limit', '5'], ['w1', '--agents'], []):
+        with contextlib.redirect_stderr(io.StringIO()):
+            if main(argv) != 2:
+                print(f'FAIL: {argv} taken')
+                bad += 1
     print('ctx-size self-test:', 'FAILED' if bad else 'ok')
     return 1 if bad else 0
 
@@ -217,14 +342,17 @@ def self_test():
 def main(argv):
     if argv == ['--self-test']:
         return self_test()
-    cap = None
-    if len(argv) == 3 and argv[0] == '--cap' and argv[1].isdigit():
+    cap, session = None, os.environ.get('CLAUDE_CODE_SESSION_ID')
+    if len(argv) >= 3 and argv[0] == '--cap' and argv[1].isdigit():
         cap, argv = int(argv[1]), argv[2:]
+    if argv[:1] == ['--agents'] and (len(argv) == 1 or len(argv) == 3 and (
+            argv[1] == '--minutes' and argv[2].isdigit())):
+        minutes = int(argv[2]) if argv[1:] else 70
+        return agents(cap, minutes, ROOT, session, sys.stdout)
     if len(argv) != 1 or argv[0].startswith('-'):
         print(__doc__.split('\n\n')[1], file=sys.stderr)
         return 2
-    return run(argv[0], cap, ROOT, os.environ.get('CLAUDE_CODE_SESSION_ID'),
-               sys.stdout)
+    return run(argv[0], cap, ROOT, session, sys.stdout)
 
 
 if __name__ == '__main__':

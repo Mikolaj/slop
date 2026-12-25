@@ -3602,14 +3602,14 @@ MUTANTS = [
     # ctx-size (2026-11-07): each watched failing its self-test before it was
     # written down here.
     ('ctx-size cache read left out of the context', 'ctx-size.py',
-     "                       + u.get('cache_read_input_tokens', 0))\n",
-     '                       + 0)\n', ST),
+     "'cache_creation_input_tokens',\n                                       'cache_read_input_tokens'))\n",
+     "'cache_creation_input_tokens'))\n", ST),
     ('ctx-size cap not judged', 'ctx-size.py',
      '    over = cap is not None and n > cap\n', '    over = False\n', ST),
     ('ctx-size a word in two transcripts taken', 'ctx-size.py',
      '    if len(hits) != 1:\n', '    if not hits:\n', ST),
     ('ctx-size other sessions searched', 'ctx-size.py',
-     '    if session:\n        return (glob', '    if False:\n        return (glob', ST),
+     "    s = session or '*'\n", "    s = '*'\n", ST),
     ('ctx-size first call taken, not the last', 'ctx-size.py',
      '    return pending[-1] if', '    return pending[0] if', ST),
     # ctx-size (2026-11-20): each watched failing its self-test before it was
@@ -3700,4 +3700,25 @@ MUTANTS = [
      "bad + (['the others:'] + note if note else [])", 'bad', ST),
     ('stall-watch --now looking for 55 minutes', 'stall-watch.py',
      " + ['--minutes', '0'] * now", '', ST),
+    # ctx-size --agents (2026-12-25): each watched failing its self-test
+    # before it was written down here.
+    ("ctx-size a workflow's agents left out", 'ctx-size.py',
+     "'subagents', '**',\n", "'subagents',\n", ST),
+    ('ctx-size a line split at a line separator', 'ctx-size.py',
+     "in text.split('\\n'):\n", 'in text.splitlines():\n', ST),
+    ('ctx-size a transcript cut inside a letter not read', 'ctx-size.py',
+     ".decode('utf-8', 'replace')", ".decode('utf-8')", ST),
+    ('ctx-size --agents over the cap not told', 'ctx-size.py',
+     '        over += past\n', '', ST),
+    ('ctx-size --agents the silent ones listed', 'ctx-size.py',
+     '        if idle <= minutes:\n', '        if True:\n', ST),
+    ("ctx-size --agents a silent one's request before its tail", 'ctx-size.py',
+     'agent(path, 200000)[0] or agent(path)[0]', 'agent(path, 200000)[0]', ST),
+    ('ctx-size --agents a request counted for each block', 'ctx-size.py',
+     "{d['message'].get('id'): input_of(d)", '{object(): input_of(d)', ST),
+    ('ctx-size --agents the main session listed', 'ctx-size.py',
+     "        if not name.startswith('agent-'):\n", '        if False:\n', ST),
+    ('ctx-size --agents a wrong argument taken', 'ctx-size.py',
+     "            argv[1] == '--minutes' and argv[2].isdigit())):\n",
+     '            True)):\n', ST),
 ]
