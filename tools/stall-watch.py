@@ -49,55 +49,20 @@ import tempfile
 import threading
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import (HARNESS, args_of, chain, harness, read,  # noqa: E402
+                    table)
+
 POLL = 30
-HARNESS = {'claude', 'node'}
 SHELLS = {'bash', 'sh', 'zsh', 'dash'}
 SKIP = SHELLS | HARNESS | {'sleep', 'flock', 'bwrap', 'timeout', 'tail',
                            'socat', 'ps'}
 SLOW = {'ghc', 'ld', 'ld.lld', 'ld.gold', 'ld.bfd', 'collect2', 'as', 'cc1',
         'opt', 'llc'}
-TICK = os.sysconf('SC_CLK_TCK')
 SESSION = os.environ.get('CLAUDE_CODE_SESSION_ID', '')
 AGENTS = os.path.expanduser('~/.claude/projects/*/%s/subagents/agent-*.jsonl'
                             % (SESSION or '*'))
 STATE = '/tmp/claude-1000/stall-watch-%s.json' % (SESSION or 'any')
-
-
-def read(path):
-    """The file's text, '' where it cannot be read, as of a process gone."""
-    try:
-        with open(path, errors='replace') as fh:
-            return fh.read()
-    except OSError:
-        return ''
-
-
-def table():
-    """pid -> (parent, name, start, CPU seconds) of every process but the
-    zombies."""
-    out = {}
-    for d in glob.glob('/proc/[0-9]*'):
-        s = read(d + '/stat')
-        if s:
-            f = s[s.rindex(')') + 2:].split()
-            if f[0] != 'Z':
-                out[int(d[6:])] = (int(f[1]), s[s.index('(') + 1:s.rindex(')')],
-                                   int(f[19]), (int(f[11]) + int(f[12])) / TICK)
-    return out
-
-
-def chain(tab, pid):
-    """The process and its ancestors, from it up."""
-    out = []
-    while pid in tab and pid not in out:
-        out.append(pid)
-        pid = tab[pid][0]
-    return out
-
-
-def harness(tab, pid):
-    """The nearest ancestor that is the harness, None where there is none."""
-    return next((p for p in chain(tab, pid)[1:] if tab[p][1] in HARNESS), None)
 
 
 def working(tab, top, me=None):
@@ -115,10 +80,6 @@ def working(tab, top, me=None):
                 or tab[last][0] != top):
             out.append(p)
     return out
-
-
-def args_of(pid):
-    return ' '.join(read(f'/proc/{pid}/cmdline').replace('\0', ' ').split())
 
 
 def written(pid):
@@ -240,7 +201,7 @@ def self_test():
 
             def find():
                 t = table()
-                return {p.pid: (n or t[p.pid][1], *t[p.pid][2:])
+                return {p.pid: (n or t[p.pid][1], *t[p.pid][2:4])
                         for p, n in ps if p.pid in t}
             if slot:
                 open(f'{d}/slot{i}', 'w').write(str(cpu))
@@ -312,7 +273,7 @@ def main(argv):
 
     def find():
         t = table()
-        return {p: t[p][1:] for p in working(t, top, me)
+        return {p: t[p][1:4] for p in working(t, top, me)
                 if p not in but and 'stall-watch.py' not in args_of(p)}
     code, lines = watch(*nums, find, slots)
     print(time.strftime('%H:%M:%S'), '\n  '.join(lines), flush=True)

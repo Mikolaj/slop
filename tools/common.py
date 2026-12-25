@@ -50,8 +50,13 @@ by which check-doc-refs.py and check-plan-citations.py tell this
 repository's links from others', and unwrapped puts a document's
 paragraphs on one line each for both, a phrase a line break splits being
 otherwise unread (check-plan-citations-16, -17).
+
+table, chain and harness find the processes of a Claude Code session, and
+read and args_of what /proc says of each, for stall-watch.py and
+session-limits.py.
 """
 
+import glob
 import json
 import math
 import os
@@ -401,6 +406,58 @@ def measured_env():
     GHCRTS."""
     return dict(os.environ,
                 GHCRTS=(os.environ.get("GHCRTS", "") + " -V0").strip())
+
+# --- The processes of a Claude Code session, for stall-watch.py and
+# session-limits.py.
+
+HARNESS = {'claude', 'node'}
+TICK = os.sysconf('SC_CLK_TCK')
+PAGE = os.sysconf('SC_PAGE_SIZE')
+
+
+def read(path):
+    """The file's text, '' where it cannot be read, as of a process gone. A
+    process's name or arguments need not be UTF-8: the kernel cuts a name
+    after 15 bytes, inside a letter too."""
+    try:
+        with open(path, encoding='utf-8', errors='replace') as fh:
+            return fh.read()
+    except OSError:
+        return ''
+
+
+def table():
+    """pid -> (parent, name, start, CPU seconds, resident bytes) of every
+    process but the zombies."""
+    out = {}
+    for d in glob.glob('/proc/[0-9]*'):
+        s = read(d + '/stat')
+        if s:
+            f = s[s.rindex(')') + 2:].split()
+            if f[0] != 'Z':
+                out[int(d[6:])] = (int(f[1]), s[s.index('(') + 1:s.rindex(')')],
+                                   int(f[19]), (int(f[11]) + int(f[12])) / TICK,
+                                   int(f[21]) * PAGE)
+    return out
+
+
+def chain(tab, pid):
+    """The process and its ancestors, from it up."""
+    out = []
+    while pid in tab and pid not in out:
+        out.append(pid)
+        pid = tab[pid][0]
+    return out
+
+
+def harness(tab, pid):
+    """The nearest ancestor that is the harness, None where there is none."""
+    return next((p for p in chain(tab, pid)[1:] if tab[p][1] in HARNESS), None)
+
+
+def args_of(pid):
+    return ' '.join(read(f'/proc/{pid}/cmdline').replace('\0', ' ').split())
+
 
 # --- GHC symbols in profiles: the buckets and the z-decoding of Simon
 # Jakobi's cgwork.py, for compile-cost.py and cg-read.py:

@@ -10103,6 +10103,51 @@
    "expect_text": "222 tokens    1 requests  half  You",
    "bug_exit": 1,
    "bug_text": "UnicodeDecodeError"
+  },
+  {
+   "id": "session-limits-01",
+   "program": "session-limits.py",
+   "name": "the watcher ended in a traceback, and nothing was held from then on, once any process of the machine had a name that is no UTF-8: the kernel cuts a name after 15 bytes, inside a letter too",
+   "family": "unverified-state",
+   "fix_rev": "self",
+   "trigger": "a process whose name ends in the first byte of a two-byte letter",
+   "ok": "it goes on; the name is printed with a replacement character",
+   "bug": "UnicodeDecodeError on /proc/PID/stat, exit 1",
+   "proved": "ran",
+   "harm": "fired",
+   "discovery": "in-use",
+   "no_audit": "other:fixed-before-the-program-entered-this-tree",
+   "notes": "Fired at 16:10 on 2026-12-25 in the script of a session that this tool took the place of: a test for this very fault, meant for a copy of the script, gave a process such a name, and the script in use read it too. common.read replaces what is no UTF-8; the self-test's large process has such a name, and a mutant of common.py reproduces the bug."
+  },
+  {
+   "id": "session-limits-02",
+   "program": "session-limits.py",
+   "name": "a process whose starter had ended was not held: only the harness's descendants were looked for, and such a one is no longer among them",
+   "family": "other:proxy-for-property",
+   "fix_rev": "self",
+   "trigger": "`setsid PROGRAM &` in a shell that ends, unsandboxed",
+   "ok": "held, known by the session's id in its environment",
+   "bug": "left on its CPU, where one with a living starter was put back",
+   "proved": "ran",
+   "harm": "unknown",
+   "discovery": "review",
+   "no_audit": "other:fixed-before-the-program-entered-this-tree",
+   "notes": "In the script of a session that this tool took the place of, watched there on 2026-12-25. stall-watch.py takes every process outside the harness's ancestors for the session's, which would limit all the user's programs where no wrapper hides them. The self-test's orphan is the case and a mutant reproduces the bug."
+  },
+  {
+   "id": "session-limits-03",
+   "program": "session-limits.py",
+   "name": "a process that was too large was never named when its arguments were no UTF-8: the error of reading them was passed over with those of processes that had ended",
+   "family": "quiet-failure",
+   "fix_rev": "self",
+   "trigger": "a process of 80 MiB, the limit 50, with an argument of the one byte C5",
+   "ok": "TOO LARGE and its arguments",
+   "bug": "no line, where the same process with the argument x had one",
+   "proved": "ran",
+   "harm": "latent",
+   "discovery": "review",
+   "no_audit": "other:fixed-before-the-program-entered-this-tree",
+   "notes": "In the script of a session that this tool took the place of, watched there on 2026-12-25. The self-test's large process has such an argument."
   }
  ]
 }

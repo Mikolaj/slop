@@ -6,6 +6,8 @@
 # a 25 GB A2T build grows no further (Mikolaj, 2026-11-06: "you OOMed my
 # Firefox"). It continues a group it stopped before it exits. Lines in LOG.
 # MemAvailable is read from $MEMINFO, /proc/meminfo by default, in whole GB.
+# session-limits.py is for all of a session's processes: it limits what each
+# may take, reports when memory is short and stops nothing.
 #
 # memguard.sh --self-test: a fake meminfo and a dummy process group taken
 # through stop, the gap between the bars, continue, a second stop and the
