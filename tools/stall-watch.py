@@ -12,8 +12,8 @@ agents, and start it again when it ends while work goes on. It takes the place
 of a heartbeat that only sleeps.
 
 Every POLL seconds it reads the working processes: those started from a shell
-of the harness that have no children, waiters (SKIP) aside. A process is
-silent while the count of bytes it has written, to files and pipes alike
+of the harness that have no children, waiters (SKIP, WAITERS) aside. A process
+is silent while the count of bytes it has written, to files and pipes alike
 (wchar of /proc/PID/io), does not grow. The watcher exits 1, names the
 culprits and then the other processes, once
 
@@ -57,6 +57,8 @@ POLL = 30
 SHELLS = {'bash', 'sh', 'zsh', 'dash'}
 SKIP = SHELLS | HARNESS | {'sleep', 'flock', 'bwrap', 'timeout', 'tail',
                            'socat', 'ps'}
+# Tools here whose silence is right, this one among them.
+WAITERS = {'stall-watch.py', 'cpu-queue.py', 'session-limits.py'}
 SLOW = {'ghc', 'ld', 'ld.lld', 'ld.gold', 'ld.bfd', 'collect2', 'as', 'cc1',
         'opt', 'llc'}
 SESSION = os.environ.get('CLAUDE_CODE_SESSION_ID', '')
@@ -80,6 +82,12 @@ def working(tab, top, me=None):
                 or tab[last][0] != top):
             out.append(p)
     return out
+
+
+def waits(args):
+    """Whether these are the arguments of a tool here that is silent for as
+    long as it waits, its name the program's or its interpreter's first."""
+    return any(os.path.basename(a) in WAITERS for a in args.split()[:2])
 
 
 def written(pid):
@@ -181,6 +189,10 @@ def self_test():
     check('the watcher left out', [12, 30], sorted(working(tab, 2, 14)))
     check('the harness found', 2, harness(tab, 12))
     check('no harness above', None, harness(tab, 30))
+    check('a command waiting in the queue', [True, True, False], [
+        waits(a) for a in ('python3 /t/cpu-queue.py d 9 9 make',
+                           '/t/cpu-queue.py d 9 9 make',
+                           'make -f cpu-queue.py')])
     check('--now with --but', ([0, 3, 40], {5, 6}, ''),
           parse(['--now', '--but', '5,6', '--limit', '3']))
     with tempfile.TemporaryDirectory() as d:
@@ -274,7 +286,7 @@ def main(argv):
     def find():
         t = table()
         return {p: t[p][1:4] for p in working(t, top, me)
-                if p not in but and 'stall-watch.py' not in args_of(p)}
+                if p not in but and not waits(args_of(p))}
     code, lines = watch(*nums, find, slots)
     print(time.strftime('%H:%M:%S'), '\n  '.join(lines), flush=True)
     return code

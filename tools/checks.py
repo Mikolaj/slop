@@ -49,6 +49,7 @@ STEPS = [
     ('commit-wrap self-test', ['python3', '{root}/commit-wrap.py', '--self-test']),
     ('compile-cost self-test', ['python3', '{root}/compile-cost.py', '--self-test']),
     ('core-diff self-test', ['python3', '{root}/core-diff.py', '--self-test']),
+    ('cpu-queue self-test', ['python3', '{root}/cpu-queue.py', '--self-test']),
     ('ctime-diff self-test', ['python3', '{root}/ctime-diff.py', '--self-test']),
     ('ctx-size self-test', ['python3', '{root}/ctx-size.py', '--self-test']),
     ('glab-search self-test', ['python3', '{root}/glab-search.py', '--self-test']),
