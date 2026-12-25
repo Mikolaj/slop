@@ -242,6 +242,7 @@ KEYWORDS = frozenset(
     .split())
 
 
+@functools.lru_cache(maxsize=None)
 def reachable_from(sha, ref):
     """Is sha an ancestor of ref? None if ref does not exist here."""
     if subprocess.run(["git", "rev-parse", "--verify", "--quiet",

@@ -10548,6 +10548,34 @@
     "M/M\targ\tg\t1\tp\tunused\tPt",
     "searches trying each character: 4"
    ]
+  },
+  {
+   "id": "check-plan-citations-26",
+   "program": "check-plan-citations.py",
+   "name": "whether a permalink's commit is published was asked of git again for each permalink, two processes each, however many pin one commit",
+   "family": "other:repeated-work",
+   "fix_rev": "self",
+   "trigger": "two documents with three permalinks between them, all at one commit of origin/master",
+   "ok": "one git merge-base for the commit, the three permalinks ok, exit 0",
+   "bug": "a git merge-base for each permalink, the same verdicts",
+   "proved": "ran",
+   "harm": "latent",
+   "discovery": "review",
+   "notes": "Found 2026-12-25 by a reader of the tools; foreign_published had its cache already.",
+   "plant_cmd": "git init -q . && printf 'one\\ntwo\\nthree\\n' > a.hs && git add a.hs && git -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -qm c && git update-ref refs/remotes/origin/master HEAD && h=$(git rev-parse HEAD) && printf 'See https://github.com/x/y/blob/%s/a.hs#L1 and https://github.com/x/y/blob/%s/a.hs#L2 there.\\n' $h $h > d.md && printf 'See https://github.com/x/y/blob/%s/a.hs#L3 there.\\n' $h > e.md",
+   "unit": "(n := [], sys.addaudithook(lambda e, a: n.append(1) if e == 'subprocess.Popen' and list(a[1][:2]) == ['git', 'merge-base'] else None), sys.argv.__setitem__(slice(1, None), ['d.md', 'e.md']), main(), 'asked %d' % len(n))[-1]",
+   "expect_exit": 0,
+   "expect_text": [
+    "ok   a.hs#L2 @",
+    "ok   a.hs#L3 @",
+    "asked 1"
+   ],
+   "bug_exit": 0,
+   "bug_text": [
+    "ok   a.hs#L2 @",
+    "ok   a.hs#L3 @",
+    "asked 3"
+   ]
   }
  ]
 }

@@ -312,6 +312,10 @@ MUTANTS = [
     # check-plan-citations: "short-circuiting the publication test"
     ('check-plan-citations publication test short-circuited', 'check-plan-citations.py',
      "    return reachable_from(sha, PUBLISHED_REF)\n", "    return True\n", ST),
+    # check-plan-citations-26: git asked again for each permalink of a commit
+    ('check-plan-citations publication asked for each permalink', 'check-plan-citations.py',
+     '@functools.lru_cache(maxsize=None)\ndef reachable_from(', 'def reachable_from(',
+     by_case('check-plan-citations-26')),
     # check-plan-citations: a permalink's line zero and backwards range
     # accepted; the anchor carries the print line, the foreign check holding
     # the same bounds
