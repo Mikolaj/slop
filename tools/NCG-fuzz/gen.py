@@ -19,6 +19,15 @@ arguments than they take at once and up to eight results, calls within a group
 of recursive functions, loops that are no tail calls or have two entries, atomic
 operations and operands in memory. Its main calls each function 256 times.
 
+A seed from 20000000 up (EFFECTS) names a program of a third kind, for blocks
+that are equal: its functions pass the state's token on, and of a few branches
+two or more make one call and then do what another does without it: a return,
+a call, a jump back to a loop or one to a join point. That call returns nothing
+and mostly has no argument: it is an IO action, an out-of-line primop, a safe C
+call or an unknown function, and it may collect or throw. Around the branches
+are the statements of the second kind, loops, local functions and handlers.
+After each call main prints a word that every effect before it changed.
+
 Usage: python3 tools/NCG-fuzz/gen.py SEED [--size N]
        python3 tools/NCG-fuzz/gen.py --self-test
 
@@ -39,6 +48,7 @@ class G:
         self.size = size
         self.n = 0
         self.funcs = []  # (name, argtypes, restypes)
+        self.effects = []  # the same of the functions of a state token
 
     def fresh(self, p='v'):
         self.n += 1
@@ -402,7 +412,16 @@ CONS = {'T': {'N': '', 'C': 'PPT', 'D': 'DIPT', 'B': 'TPP', 'R': 'PPPPPPPP'},
 HTY.update(P='Int', T='T', S='S', X='DoubleX2#', A='ByteArray#', N='Int#')
 HTY.update({k: f'({" -> ".join(HTY[t] for t in a)} -> (# {", ".join(HTY[t] for t in b)} #))'
             for k, (a, b) in SIGS.items()})
+# The actions passed as arguments, which return nothing: of no argument, as a function
+# of the state's token and as an IO (), of one and of two that one generic apply
+# cannot take at once. J is the array that every effect writes to.
+STATE = 'State# RealWorld'
+ACTIONS = {'V': ['tick0', 'tick1', '(note0 3# 5#)'], 'O': ['tick3', 'tick4', 'tick5', '(note1 2 7)'],
+           'U': ['each0', 'each1', '(each2 tick1)'], 'Y': ['pair0', 'pair1', '(pair2 tick0)']}
+HTY.update(V=f'({STATE} -> (# {STATE} #))', O='IO ()', U=f'(Int -> {STATE} -> (# {STATE} #))',
+           Y=f'(Int -> Int# -> {STATE} -> (# {STATE} #))', J='MutableByteArray# RealWorld')
 BOXED = 10000000  # the first seed of the boxed programs
+EFFECTS = 20000000  # the first seed of the programs of effects
 WORK = 100000     # the most lines that one call of a function runs, by cost()
 ATOMICS = [f'fetch{x}IntArray# m 0# b' for x in ('Add', 'Sub', 'And', 'Nand', 'Or', 'Xor')]
 ATOMICS.append('casIntArray# m 0# a b')
@@ -415,6 +434,7 @@ def tup(xs):
 class B(G):
     """The boxed programs."""
     group, costs = (), {}  # the functions that may call one another; cost() by function
+    CALLS = r' = (f\d+b?) '  # a call of a function, for cost()
 
     def types(self, k):
         return [self.r.choice('IIIWWDFPPPPTTSGGHKMQXA') for _ in range(k)]
@@ -616,7 +636,7 @@ class B(G):
             if re.search(r'let h\d+ ::', x):  # a closure, for calls of it in loops
                 loops.append((ind + 1, 32))
             times = math.prod(n for _, n in loops)
-            called = re.findall(r' = (f\d+b?) ', x)
+            called = re.findall(self.CALLS, x)
             calls += times * sum(f in names for f in called)
             total += times * (1 + sum(self.costs.get(f, 0) for f in called)
                               + sum(3 * int(k) ** 2 for k in re.findall(r'rep \(I# (\d+)', x)))
@@ -642,6 +662,386 @@ class B(G):
             out.append(f'    {tup(vs)} -> putStrLn ("{f} " ++ {shows})) [0 .. 255]')
         return out
 
+
+class E(B):
+    """The programs of effects. env does not have the state's token: it is passed
+    beside env, and what an effect returns has the next one."""
+    CALLS = r'\b(f\d+) '
+
+    def few(self, most):
+        return [self.r.choice('IIIIPPPPTSDWXAVVUYO') for _ in range(self.r.randint(0, most))]
+
+    def lit(self, t):
+        return self.r.choice(ACTIONS[t]) if t in ACTIONS else super().lit(t)
+
+    def mix(self, env):
+        return super().mix([(v, t) for v, t in env if t not in ACTIONS and t != 'J'])
+
+    def expr(self, env, t, d=0):
+        return self.atom(env, t) if t in ACTIONS else super().expr(env, t, d)
+
+    def void(self, env, known=(5, 3, 3, 2)):
+        """A call that returns nothing: its result's pattern, with a % for the new
+        token, and the call up to the old one. known weighs the calls of known code
+        with no argument, which pass nothing in a register."""
+        r = self.r
+        a = lambda t: self.atom(env, t)
+        cells = [v for v, t in env if t == 'J']
+        mine = [(f, ats) for f, ats, rts in self.effects if not rts]
+        one, bare, unit = '(# % #)', '%', '(# %, _ #)'
+        return r.choices([
+            lambda: (one, r.choice(['tick0', 'tick1'])),
+            lambda: (bare, 'tick2'),
+            lambda: (unit, 'unIO ' + r.choice(ACTIONS['O'][:3])),
+            lambda: r.choice([(bare, 'yield#'), (bare, 'noDuplicate#'), (unit, 'unIO c_yield'),
+                              (unit, 'myThreadId#')]),
+            lambda: (one, a('V')),
+            lambda: (unit, f'unIO {a("O")}'),
+            lambda: (one, r.choice([f'{a("U")} {a("P")}', f'{a("Y")} {a("P")} {a("I")}'])),
+            lambda: (unit, f'maskAsyncExceptions# (unIO {a("O")})'),
+            lambda: r.choice([(one, f'note0 {a("I")} {a("I")}'), (unit, f'unIO (note1 {a("P")} {a("P")})'),
+                              (bare, f'note2 {a("D")}'), (one, f'note4 {a("T")}'),
+                              (one, 'note3 ' + ' '.join(a('I') for _ in range(8)))]),
+            lambda: ((bare, f'writeIntArray# {r.choice(cells)} {r.randint(1, 8)}# {a("I")}') if cells
+                     else (one, 'tick0')),
+            lambda: (one, r.choice([' '.join([f] + [a(t) for t in ats]) for f, ats in mine] or ['tick1'])),
+        ], [*known, 3, 1, 3, 1, 3, 2, 3])[0]()
+
+    def then(self, calls, last, s):
+        """In a line: the calls, from the token s on, then last, a function of the
+        token after them."""
+        out = ''
+        for pat, call in calls:
+            t = self.fresh('s')
+            out += f'case {call} {s} of {{ {pat.replace("%", t)} -> '
+            s = t
+        return out + last(s) + ' }' * len(calls)
+
+    def rest(self, env, ts, jumps):
+        """What several branches do last, one text for all but for its token, of
+        which this is a function. Its arguments are names and literals as a rule,
+        since two blocks that each bind a variable are never equal."""
+        r = self.r
+        pre, post, env = '', '', list(env)
+        x, v = r.random(), self.fresh()
+        if x < 0.1:
+            pre, post = f'case {self.atom(env, "P")} of {{ I# {v} -> ', ' }'
+            env.append((v, 'I'))
+        elif x < 0.25:  # a heap check right after the call before it
+            box = r.choice([f'I# {self.atom(env, "I")}', f'th {self.lit("P")} {self.atom(env, "P")}'])
+            pre = f'let {{ {v} = {box} }} in '
+            env += [(v, 'P')] * 4
+        a = lambda t: self.atom(env, t) if r.random() < 0.85 else f'({self.expr(env, t, 2)})'
+        calls = [self.void(env) for _ in range(r.choice([0, 0, 1, 1, 2]))]
+        known = [(f, ats) for f, ats, rts in self.effects if rts == ts]
+        if jumps and r.random() < 0.7:
+            known = jumps
+        if known and r.random() < 0.7:
+            f, ats = r.choice(known)
+            text = ' '.join([f] + [a(t) for t in ats]) + ' %'
+        else:
+            text = tup(['%'] + [a(t) for t in ts])
+            if not ts and r.random() < 0.7:
+                pat, call = self.void(env)
+                calls, text = (calls, call + ' %') if pat == '(# % #)' else (calls + [(pat, call)], text)
+        return lambda s: pre + self.then(calls, lambda t: text.replace('%', t), s) + post
+
+    def names(self, env, t, n):
+        """n different variables of the type t, or what there is and literals."""
+        vs = [v for v, ty in env if ty == t]
+        vs = self.r.sample(vs, min(n, len(vs)))
+        return vs + [f'({self.lit(t)})' for _ in range(n - len(vs))]
+
+    def test(self, env):
+        """A scrutinee, and the literal of its first alternative."""
+        r = self.r
+        a = lambda t: self.names(env, t, 1)[0]
+        two = lambda op, t: f'({op} {" ".join(self.names(env, t, 2))})'
+        lit = lambda: r.choice(['0#', '1#', '-1#', '2#', '7#', '42#'])
+        return r.choice([
+            lambda: (a('I'), lit()),
+            lambda: (f'(unI {a("P")})', lit()),
+            lambda: (f'(unI {a("P")})', lit()),
+            lambda: (two('(>#)', 'I'), '1#'),
+            lambda: (f'({a("I")} <# {r.randint(0, 99)}#)', '0#'),
+            lambda: (f'(andI# {two("xorI#", "I")} {r.choice([1, 2, 4])}#)', '0#'),
+            lambda: (two('(>##)', 'D'), '0#'),
+            lambda: (f'(case {a("T")} of {{ N -> 0#; C _ _ _ -> 1#; _ -> 2# }})', r.choice(['0#', '1#'])),
+            lambda: (self.cond(env), '0#')])()
+
+    def branches(self, env, s, ts, depth, ind, jumps):
+        """A term of the results ts: branches of which two or more make one call and
+        then do what another does without it, for common block elimination
+        to make one block of the calls and one of what is done after them."""
+        r = self.r
+        rests = [self.rest(env, ts, jumps) for _ in range(r.choice([1, 1, 1, 2]))]
+        calls = [self.void(env, r.choice([(5, 3, 3, 2), (50, 20, 30, 20)])) for _ in range(r.choice([1, 1, 2]))]
+        arms = [(calls[:1], rests[0])] * 2 + [([], rests[0])]
+        arms += [(r.choice([[], calls[:1], calls, calls[-1:]]), r.choice(rests))
+                 for _ in range(r.choice([0, 0, 1, 2, 4]))]
+        arms = [[self.then(c, last, s)] for c, last in arms]
+        if r.random() < 0.05:
+            arms.append([self.then([('(# %, _ #)', 'unIO boom')], rests[0], s)])
+        if depth < 3 and r.random() < 0.3:
+            arms.append(self.term(list(env), s, ts, depth + 1, ind + 2, jumps))
+        if r.random() < 0.5:
+            r.shuffle(arms)
+
+        def case(of, alts, i):
+            out = [' ' * i + f'case {of} of {{']
+            for lit, arm in alts:
+                out += ([' ' * i + f'  {lit} -> {arm[0]}'] if len(arm) == 1 else
+                        [' ' * i + f'  {lit} ->'] + arm)
+                out[-1] += ' }' if lit == '_' else ';'
+            return out
+
+        def tree(arms, i):
+            if len(arms) == 1:
+                return arms[0]
+            of, lit = self.test(env)
+            k = r.choice([1, 1, r.randint(1, len(arms) - 1)])
+            return case(of, [(lit, tree(arms[:k], i + 2)), ('_', tree(arms[k:], i + 2))], i)
+        if r.random() < 0.2:  # a jump table, where they are enough
+            return case(f'(andI# (xorI# {" ".join(self.names(env, "I", 2))}) 7#)',
+                        [(f'{k}#', arm) for k, arm in enumerate(arms[:-1])] + [('_', arms[-1])], ind)
+        return tree(arms, ind)
+
+    def term(self, env, s, ts, depth, ind, jumps=()):
+        """The lines of a term of the results ts from the token s on. jumps are
+        the functions that it may call last, each with its arguments' types."""
+        r = self.r
+        p = ' ' * ind
+        out, s = self.acts(env, s, depth, r.choice([0, 0, 1, 2, 3]), ind)
+        if depth < 3 and r.random() < 0.3:
+            # a local function, a join point where all its calls are the last
+            j, js, t = self.fresh('j'), self.few(3), self.fresh('s')
+            ps = [self.fresh('p') for _ in js]
+            out += [f'{p}let {j} :: {self.sig(js, ts)}', f'{p}    {" ".join([j] + ps + [t])} =']
+            out += self.term(env + list(zip(ps, js)), t, ts, depth + 1, ind + 6, jumps)
+            out.append(f'{p}in')
+            jumps = [(j, js)] * 2 + list(jumps)
+        if depth < 3 and r.random() < 0.15:
+            # fields, live across the calls that follow
+            t = r.choice([t for _, t in env if t in CONS] or ['T'])
+            c = r.choice([c for c, fs in CONS[t].items() if fs])
+            fs = [(self.fresh(), x) for x in CONS[t][c]]
+            out.append(f'{p}case {self.names(env, t, 1)[0]} of {{ {" ".join([c] + [v for v, _ in fs])} ->')
+            out += self.term(env + fs, s, ts, depth + 1, ind + 2, jumps)
+            out[-1] += ';'
+            out.append(f'{p}  _ ->')
+            out += self.branches(env, s, ts, depth, ind + 2, jumps)
+            out[-1] += ' }'
+            return out
+        return out + self.branches(env, s, ts, depth, ind, jumps)
+
+    def sig(self, ats, rts):
+        return ' -> '.join([HTY[t] for t in ats] + [STATE, tup([STATE] + [HTY[t] for t in rts])])
+
+    def acts(self, env, s, depth, n, ind):
+        """Lines binding new variables, each statement with its in, and the last
+        token; extends env in place."""
+        out = []
+        for _ in range(n):
+            more, s = self.act(env, s, depth, ind)
+            out += more
+        return out, s
+
+    def act(self, env, s, depth, ind):
+        """One statement of acts."""
+        r = self.r
+        p, new = ' ' * ind, self.fresh('s')
+        deep = depth >= 2
+        kind = r.choices(['pure', 'void', 'peek', 'term', 'loop', 'local', 'call', 'cells', 'catch'],
+                         [4, 5, 2, 0 if deep else 5, 0 if deep else 4, 0 if deep else 1,
+                          3 if self.effects else 0, 1, 0 if deep else 1])[0]
+        if kind == 'pure':
+            return self.stmts(env, depth + 1, 1, ind), s
+        if kind == 'void':
+            pat, call = self.void(env)
+            return [f'{p}let !{pat.replace("%", new)} = {call} {s}', f'{p}in'], new
+        if kind == 'cells':
+            env.append((self.fresh('m'), 'J'))
+            return [f'{p}let !(M {env[-1][0]}) = cells', f'{p}in'], s
+        if kind == 'local':
+            h, t = self.fresh('h'), self.fresh('s')
+            out = [f'{p}let {h} :: {self.sig([], [])}', f'{p}    {h} {t} =']
+            out += self.term(list(env), t, [], depth + 1, ind + 6)
+            env.append((h, 'V'))
+            return out + [f'{p}in'], s
+        if kind == 'peek':
+            ts, call = r.choice([('I', 'peek0'), ('P', 'unIO peek1'), ('DP', 'peek2'),
+                                 ('I', 'getMaskingState#')])
+            out = [f'{call} {s}']
+        elif kind == 'call':
+            f, ats, ts = r.choice(self.effects)
+            out = [' '.join([f] + [f'({self.expr(env, t, 2)})' for t in ats] + [s])]
+        elif kind == 'catch':
+            ts, t, u = 'P', self.fresh('s'), self.fresh('s')
+            out = [f'catch# (\\ {t} ->', *self.term(list(env), t, ['P'], depth + 1, ind + 6),
+                   f'{p}      ) (\\ (_ :: SomeException) {u} -> (# {u}, {self.atom(env, "P")} #)) {s}']
+        elif kind == 'term':
+            ts = self.few(3)
+            out = [''] + self.term(list(env), s, ts, depth + 1, ind + 6)
+        else:
+            ts = self.few(4)
+            go, i, t = self.fresh('go'), self.fresh('i'), self.fresh('s')
+            ps = [self.fresh('p') for _ in ts]
+            bound = r.choice(['3#', '5#', f'(andI# (xorI# {self.atom(env, "I")} {self.atom(env, "I")}) 7#)'])
+            out = ['', f'{p}      let {go} :: {self.sig(["I"] + ts, ts)}',
+                   f'{p}          {" ".join([go, i] + ps + [t])}',
+                   f'{p}            | isTrue# ({i} >=# {bound}) = {tup([t] + ps)}',
+                   f'{p}            | otherwise =']
+            lenv, again = env + [(i, 'I')] + list(zip(ps, ts)), f'{go} ({i} +# 1#)'
+            if r.random() < 0.7:
+                out += self.term(lenv, t, ts, depth + 1, ind + 14, [(again, ts)] * 3)
+            else:
+                more, t = self.acts(lenv, t, depth + 1, r.randint(0, 2), ind + 14)
+                qs, u = [self.fresh() for _ in ts], self.fresh('s')
+                out += more + [f'{p}              let !{tup([u] + qs)} = '
+                               + ' '.join([again] + [f'({self.expr(lenv, x, 2)})' for x in ts] + [t]),
+                               f'{p}              in']
+                out += self.branches(lenv + list(zip(qs, ts)), u, ts, depth + 1, ind + 14, ())
+            out.append(' '.join([f'{p}      in {go} 0#'] + [f'({self.expr(env, x, 2)})' for x in ts] + [s]))
+        vs = [self.fresh() for _ in ts]
+        env.extend(zip(vs, ts))
+        return [f'{p}let !{tup([new] + vs)} = {out[0]}'] + out[1:] + [f'{p}in'], new
+
+    def function(self, i):
+        r, name = self.r, f'f{i}'
+        while True:
+            ats = self.few(9)
+            rts = r.choice([[], [], [], ['P'], ['I'], self.few(4)])
+            ps, s = [self.fresh('a') for _ in ats], self.fresh('s')
+            env = list(zip(ps, ats))
+            lines, t = self.acts(env, s, 0, r.choice([0, 1, 2, 3, 4]), 2)
+            if r.random() < 0.3:  # keeps every value bound live to here
+                lines += [f'  let !(# {t}x #) = note0 {self.mix(env)} 0# {t}', '  in']
+                t += 'x'
+            lines += self.term(env, t, rts, 0, 2)
+            cost = self.cost(lines, [name])
+            if cost <= WORK // 10:
+                self.effects = self.effects + [(name, ats, rts)]
+                self.costs = {**self.costs, name: cost}
+                return ([f'{{-# NOINLINE {name} #-}}'] * (r.random() < 0.7)
+                        + [f'{name} :: {self.sig(ats, rts)}', f'{" ".join([name] + ps + [s])} ='] + lines)
+
+    def opaque(self, t):
+        if t in ACTIONS:
+            return (f'(pick{t} (andI# (oi (ix k {self.r.randrange(1001, 65536, 2)})) 1#)'
+                    f' {self.lit(t)} {self.lit(t)})')
+        return super().opaque(t)
+
+    def main_lines(self):
+        out = ['main :: IO ()', 'main = do']
+        for f, ats, rts in self.effects:
+            vs = [self.fresh('r') for _ in rts]
+            shows = ''.join(f' ++ " " ++ show ({BOX[t]} {v})' if t in BOX else f' ++ " " ++ show (I# {self.use(v, t)})'
+                            for v, t in zip(vs, rts) if t not in ACTIONS)
+            out.append(f'  mapM_ (\\ k -> run "{f}" (\\ s -> case'
+                       f' {" ".join([f] + [self.opaque(t) for t in ats])} s of')
+            out.append(f'    {tup(["t"] + vs)} -> (# t, ""{shows} #))) [0 .. 255]')
+        return out
+
+
+EFFECTS_HEADER = r'''
+foreign import ccall safe "sched_yield" c_yield :: IO ()
+foreign import ccall safe "performGC" c_gc :: IO ()
+
+data M = M (MutableByteArray# RealWorld)
+{-# NOINLINE cells #-}
+cells :: M
+cells = case runRW# (\s0 -> case newByteArray# 128# s0 of
+    (# s1, m #) -> (# setByteArray# m 0# 128# 0# s1, M m #)) of (# _, c #) -> c
+-- Every effect changes word 0, by its value there and by one of words 1 to 8
+{-# INLINE mark #-}
+mark :: Int# -> State# RealWorld -> State# RealWorld
+mark x s = case cells of
+  M m -> case readIntArray# m 0# s of
+    (# s1, h #) -> case readIntArray# m (1# +# andI# h 7#) s1 of
+      (# s2, c #) -> writeIntArray# m 0# ((xorI# h c *# 31#) +# x) s2
+{-# INLINE bits #-}
+bits :: State# RealWorld -> (# State# RealWorld, Int# #)
+bits s = case cells of
+  M m -> case readIntArray# m 0# s of (# s1, h #) -> (# s1, andI# (uncheckedIShiftRL# h 9#) 63# #)
+
+{-# NOINLINE tick0 #-}
+tick0, tick1 :: State# RealWorld -> (# State# RealWorld #)
+tick0 s = (# mark 1# s #)
+{-# NOINLINE tick1 #-}
+tick1 s = case bits (mark 2# s) of
+  (# s1, b #) -> case sumL (rep 2 [I# b, 3]) of I# x -> (# mark x s1 #)
+{-# NOINLINE tick2 #-}
+tick2 :: State# RealWorld -> State# RealWorld
+tick2 s = mark 3# s
+{-# NOINLINE tick3 #-}
+tick3, tick4, tick5, boom :: IO ()
+tick3 = IO (\s -> (# mark 4# s, () #))
+-- collects, but no more than some thousand times in a run
+{-# NOINLINE tick4 #-}
+tick4 = IO (\s -> case cells of
+  M m -> case readIntArray# m 15# (mark 5# s) of
+    (# s1, n #) -> case n <# 3000# of
+      0# -> (# s1, () #)
+      _ -> unIO c_gc (writeIntArray# m 15# (n +# 1#) s1))
+-- throws once in a while
+{-# NOINLINE tick5 #-}
+tick5 = IO (\s -> case bits (mark 6# s) of
+  (# s1, 3# #) -> raiseIO# (toException (ErrorCall "tick5")) s1
+  (# s1, _ #) -> (# s1, () #))
+{-# NOINLINE boom #-}
+boom = IO (\s -> raiseIO# (toException (ErrorCall "boom")) (mark 7# s))
+
+{-# NOINLINE note0 #-}
+note0 :: Int# -> Int# -> State# RealWorld -> (# State# RealWorld #)
+note0 a b s = (# mark ((a *# 7#) +# b) s #)
+{-# NOINLINE note1 #-}
+note1 :: Int -> Int -> IO ()
+note1 (I# a) (I# b) = IO (\s -> (# mark ((a *# 5#) +# b) s, () #))
+{-# NOINLINE note2 #-}
+note2 :: Double# -> State# RealWorld -> State# RealWorld
+note2 d s = mark (d >## 0.5##) s
+{-# NOINLINE note3 #-}
+note3 :: Int# -> Int# -> Int# -> Int# -> Int# -> Int# -> Int# -> Int# -> State# RealWorld -> (# State# RealWorld #)
+note3 a b c d e f g h s = (# mark (a +# (3# *# (b +# (3# *# (c +# (3# *# (d +# (3# *# (e +# (3# *# (f +# (3# *# (g -# h))))))))))))) s #)
+{-# NOINLINE note4 #-}
+note4 :: T -> State# RealWorld -> (# State# RealWorld #)
+note4 t s = (# mark (useT 3# t) s #)
+
+{-# NOINLINE peek0 #-}
+peek0 :: State# RealWorld -> (# State# RealWorld, Int# #)
+peek0 s = bits (mark 8# s)
+{-# NOINLINE peek1 #-}
+peek1 :: IO Int
+peek1 = IO (\s -> case bits s of (# s1, b #) -> (# s1, th (I# b) 3 #))
+{-# NOINLINE peek2 #-}
+peek2 :: State# RealWorld -> (# State# RealWorld, Double#, Int #)
+peek2 s = case bits s of (# s1, b #) -> (# s1, od (I# (andI# b 15#)), I# b #)
+
+{-# NOINLINE each0 #-}
+each0, each1 :: Int -> State# RealWorld -> (# State# RealWorld #)
+each0 (I# a) s = (# mark a s #)
+{-# NOINLINE each1 #-}
+each1 p = case th 3 p of c@(I# x) -> \s -> (# mark x s #)
+{-# NOINLINE each2 #-}
+each2 :: (State# RealWorld -> (# State# RealWorld #)) -> Int -> State# RealWorld -> (# State# RealWorld #)
+each2 f (I# a) s = case f s of (# s1 #) -> (# mark a s1 #)
+
+{-# NOINLINE pair0 #-}
+pair0, pair1 :: Int -> Int# -> State# RealWorld -> (# State# RealWorld #)
+pair0 (I# a) b s = (# mark ((a *# 3#) +# b) s #)
+{-# NOINLINE pair1 #-}
+pair1 p = case th 5 p of c@(I# x) -> \b s -> (# mark (x -# b) s #)
+{-# NOINLINE pair2 #-}
+pair2 :: (State# RealWorld -> (# State# RealWorld #)) -> Int -> Int# -> State# RealWorld -> (# State# RealWorld #)
+pair2 f (I# a) b s = case f s of (# s1 #) -> (# mark (xorI# a b) s1 #)
+
+-- What an action returns, then word 0 after it
+run :: [Char] -> (State# RealWorld -> (# State# RealWorld, [Char] #)) -> IO ()
+run f act = do
+  r <- IO (catch# act (\ (_ :: SomeException) s -> (# s, " caught" #)))
+  h <- IO (\s -> case cells of M m -> case readIntArray# m 0# s of (# s1, h #) -> (# s1, I# h #))
+  putStrLn (f ++ r ++ " " ++ show h)
+'''
 
 BOXED_HEADER = r'''
 fmaddDouble_ :: Double# -> Double# -> Double# -> Double#
@@ -724,9 +1124,12 @@ def unknown_funs(g, t):
     vs = [g.fresh() for _ in rts]
     return out + [f'{{-# NOINLINE use{t} #-}}', f'use{t} :: {HTY[t]} -> Int#',
                   f'use{t} f = case f {" ".join(g.lit(a) for a in ats)} of {tup(vs)} -> {g.mix(zip(vs, rts))}',
-                  f'{{-# NOINLINE pick{t} #-}}',
-                  f'pick{t} :: Int# -> {HTY[t]} -> {HTY[t]} -> {HTY[t]}',
-                  f'pick{t} 0# f _ = f', f'pick{t} _ _ f = f', '']
+                  *pick_fun(t)]
+
+def pick_fun(t):
+    """The choice between two functions of type t, neither known to be the one."""
+    return [f'{{-# NOINLINE pick{t} #-}}', f'pick{t} :: Int# -> {HTY[t]} -> {HTY[t]} -> {HTY[t]}',
+            f'pick{t} 0# f _ = f', f'pick{t} _ _ f = f', '']
 
 HEADER = r'''{-# LANGUAGE MagicHash, UnboxedTuples, BangPatterns, ExtendedLiterals #-}
 {-# OPTIONS_GHC -Wno-all #-}
@@ -802,13 +1205,16 @@ bytes{size} a b = case runRW# (\\s0 -> case newByteArray# {size * 2}# s0 of
 def program(seed, size=6):
     g, bodies = G(seed, size), []
     if seed >= BOXED:
-        g = B(seed, size)
+        g = (E if seed >= EFFECTS else B)(seed, size)
         bodies = [BOXED_HEADER] + [atomic_fun(i, op) for i, op in enumerate(ATOMICS)]
         bodies += [x for t in CONS for x in data_type(g, t)] + [x for t in SIGS for x in unknown_funs(g, t)]
+        if seed >= EFFECTS:
+            bodies += [EFFECTS_HEADER] + [x for t in ACTIONS for x in pick_fun(t)]
     for i in range(g.r.randint(3, 6)):
         bodies.extend(g.function(i))
         bodies.append('')
-    out = [HEADER]
+    out = [HEADER.replace('IO (..))', 'IO (..), unIO)\nimport Control.Exception (ErrorCall (..), SomeException, toException)')
+           if seed >= EFFECTS else HEADER]
     out += [bytes_fun(s) for s in [1, 2, 7, 8, 16, 24, 31, 32, 64, 128]]
     out += ['\n'.join(bodies), '\n'.join(g.main_lines())]
     return '\n'.join(out) + '\n'
@@ -842,6 +1248,13 @@ BOXED_MARKS = [r'let !\(I# v\d+\) = [av]\d+$', r'C v\d+ v\d+ v\d+ ->', r'S7 v\d+
                r'\| isTrue# \(a\d+ <=# 0#\)', r'case go\d+ \(i\d+ \+# 1#\)', r'0# -> go\d+ \(i',
                r' = atomic\d ', r'quotRemWord# .*\(indexWordArray# ', r'let [av]\d+ = ',
                r'let !v\d+ = \(plusDoubleX2# ', r'\(\\ q\d+ q\d+ -> ', r'\(indexDoubleArray# a\d+ ']
+# And for the programs of effects: calls that return nothing, and ways to go on.
+EFFECTS_MARKS = [r'let !\(# s\d+ #\) = tick0 s', 'tick2 s', r'unIO tick3 s', 'unIO tick4 s', 'unIO tick5 s',
+                 'unIO boom s', 'yield# s', 'unIO c_yield s', r' a\d+ s\d+ of \{ \(# s\d+ #\) ->',
+                 r'case unIO a\d+ s', r'case a\d+ a\d+ a\d+ s', r'\(unIO a\d+\) s', 'note3 ',
+                 r'writeIntArray# m\d+ [1-8]# ', r'-> f\d+ .*s\d+[ };]*$', r'-> .*go\d+ \(i\d+ \+# 1#\) (?:.* )?s\d+[ };]*$',
+                 r'\) = go\d+ \(i\d+ \+# 1#\)', r'let j\d+ :: ', r'-> .*\bj\d+ .*s\d+[ };]*$',
+                 r'let h\d+ :: State# ', r'catch# \(\\ s', r'of \{ C v\d+ v\d+ v\d+ ->', r'-> let \{ v\d+ = th ']
 # The operands that must keep a primop defined on every input.
 GUARDS = {'uncheckedIShiftL#': r'\(andI# .* 63#\)$', 'uncheckedIShiftRA#': r'\(andI# .* 63#\)$',
           'uncheckedIShiftRL#': r'\(andI# .* 63#\)$', 'uncheckedShiftL#': r'\(andI# .* 63#\)$',
@@ -855,6 +1268,15 @@ BOXED_GUARDS = {**GUARDS, 'indexIntArray#': r'(\(40# \+# )?\(andI# .* 15#\)\)?$|
                 'quotRemWord#': r'\(or# .* 1##\)$|\(indexWordArray# .* \(40# \+# \(andI# .* 15#\)\)\)$',
                 'indexDoubleArray#': r'\(16# \+# \(andI# .* 15#\)\)$',
                 'indexFloatArray#': r'\(64# \+# \(andI# .* 15#\)\)$'}
+EFFECTS_GUARDS = {**BOXED_GUARDS, 'uncheckedIShiftRL#': r'\(andI# .* 63#\)$|9#$'}
+
+
+def joined(lines):
+    """Whether two of the branches in lines make one call and then do what a third
+    does without it, their tokens aside, for common block elimination to join."""
+    does = [re.sub(r'\bs\d+\b', 's', x).rstrip(' };') for x in re.findall(r'^ *\S+ -> (.*)$', '\n'.join(lines), re.M)]
+    return any(does.count(x) > 1 and any(x.startswith('case ') and x.endswith(f' -> {y}') for y in does)
+               for x in does)
 
 
 def self_test():
@@ -867,8 +1289,13 @@ def self_test():
         bad.append('--size changed nothing')
     if 'data T = ' in program(9999999) or 'data T = ' not in program(10000000):
         bad.append('the boxed programs do not start at seed 10000000')
-    for first, marks, guards in (1, MARKS, GUARDS), (BOXED, BOXED_MARKS, BOXED_GUARDS):
+    if 'data M = ' in program(19999999) or 'data M = ' not in program(20000000):
+        bad.append('the programs of effects do not start at seed 20000000')
+    wholes = []
+    for first, marks, guards in ((1, MARKS, GUARDS), (BOXED, BOXED_MARKS, BOXED_GUARDS),
+                                 (EFFECTS, EFFECTS_MARKS, EFFECTS_GUARDS)):
         whole = '\n'.join(program(s) for s in range(first, first + 40))
+        wholes.append(whole)
         for mark in marks:
             if not re.search(mark, whole, re.M):
                 bad.append(f'no program in 40 has {mark!r}')
@@ -885,11 +1312,16 @@ def self_test():
     if not all(re.search(rf'\b{v}\b', g.mix(env)) for v, _ in env):
         bad.append(f'mix leaves a value out: {g.mix(env)}')
     for op in 'fmaddDouble# ', 'int2Float# ':  # BOXED_HEADER's use alone
-        if whole.count(op) != 40:
+        if [x.count(op) for x in wholes[1:]] != [40, 40]:
             bad.append(f'a boxed program uses {op}')
+    for k in range(40):
+        lines = E(k, 6).branches([('x', 'I'), ('y', 'P'), ('z', 'T')], 's0', ['P'], 3, 0, ())
+        if not joined(lines):
+            bad.append(f'no branches to join in {lines}')
+            break
     # A call within a group passes less than the caller's fuel: else it may not end
     group = None
-    for x in whole.split('\n'):
+    for x in wholes[1].split('\n'):
         m = re.match(r'(f\d+)b? ', x)
         group = m[1] if m else group
         for f, fuel in re.findall(r' = (f\d+)b? (\(a\d+ -# 1#\)|\S+)', x):
@@ -904,6 +1336,10 @@ def self_test():
                               (['  let h1 :: Int', '      h1 = x', '  in z'], 'f4', 65)):
         if b.cost(lines, [name]) != want:
             bad.append(f'the cost of {lines} is {b.cost(lines, [name])}, not {want}')
+    b = E(1, 6)
+    b.costs = {'f1': 11}
+    if b.cost(['  0# -> case tick0 s1 of { (# s2 #) -> f1 v1 s2 };'], ['f2']) != 12:
+        bad.append('the cost of a call of an effect leaves out what it calls last')
     # Each function is called three times, its results printed.
     g = G(1, 6)
     g.funcs = [('f0', ['I'], ['I'])]

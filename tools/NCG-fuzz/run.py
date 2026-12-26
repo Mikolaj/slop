@@ -17,7 +17,8 @@ a /, are compilers' paths. Seeds count up from --first, by default (LANE + 1)
 * 100000, on CPU, until SECONDS have passed, or, with --count, until N seeds
 have run: a lane that SECONDS stop short of them fails, naming the seeds left.
 --skip passes over the seeds listed, which run nothing, write no line and count
-among the N. --first 10000000 and up runs gen.py's boxed programs.
+among the N. --first 10000000 and up runs gen.py's boxed programs, and from
+20000000 its programs of effects.
 Each seed's line goes to OUT/result-TAG.txt (--out, WORK/fuzz by default; --tag,
 LANE by default): `SEED ok (R runs, S s)`, S counted from the lane's start, or
 `SEED FAIL` and each of `NAME panic[MESSAGE]`, `NAME compile EXIT`, `NAME run-d
