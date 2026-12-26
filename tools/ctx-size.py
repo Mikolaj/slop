@@ -356,10 +356,13 @@ def self_test():
                 bad += 1
     for argv in (['--agents', 'w1'], ['--agents', '--minutes'],
                  ['--agents', '--limit', '5'], ['w1', '--agents'], []):
+        out = io.StringIO()  # a list without agents ends in 2 as well
         with contextlib.redirect_stderr(io.StringIO()):
-            if main(argv) != 2:
-                print(f'FAIL: {argv} taken')
-                bad += 1
+            with contextlib.redirect_stdout(out):
+                got = main(argv)
+        if (got, out.getvalue()) != (2, ''):
+            print(f'FAIL: {argv} taken')
+            bad += 1
     print('ctx-size self-test:', 'FAILED' if bad else 'ok')
     return 1 if bad else 0
 

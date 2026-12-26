@@ -10650,6 +10650,25 @@
    "expect_text": "cpu-queue self-test: ok",
    "bug_exit": 0,
    "bug_text": "FAIL a ticket whose owner is gone"
+  },
+  {
+   "id": "ctx-size-08",
+   "program": "ctx-size.py",
+   "name": "the self-test asked of a wrong argument to --agents only that the exit be 2, which a list without agents ends in as well, so that it passed on a program that took the argument, wherever no agent of the session had written of late",
+   "family": "vacuous-check",
+   "fix_rev": "self",
+   "trigger": "a main() that takes any word after --agents, in a session whose agents are all silent",
+   "ok": "FAIL: ['--agents', 'w1'] taken, a refused argument leaving standard output empty",
+   "bug": "ctx-size self-test: ok",
+   "proved": "ran",
+   "harm": "fired",
+   "discovery": "in-use",
+   "notes": "2026-12-26: check-all reported the mutant \"ctx-size --agents a wrong argument taken\" as missed: with the mutant the call listed the session's agents, none of which had written of late.",
+   "unit": "(lambda real: (globals().update(main=lambda a: (print('0 agents wrote'), 2)[1] if a[:1] == ['--agents'] else real(a)), self_test())[-1])(main)",
+   "expect_exit": 0,
+   "expect_text": "FAIL: ['--agents', 'w1'] taken",
+   "bug_exit": 0,
+   "bug_text": "ctx-size self-test: ok"
   }
  ]
 }
