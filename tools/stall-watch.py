@@ -104,9 +104,10 @@ def pinned(cpu):
 
 
 def watch(minutes, limit, ghc, find, slots=None, agents=AGENTS, state=STATE,
-          every=POLL):
+          every=POLL, users=pinned):
     """(exit code, lines) of the watch the usage describes, over the processes
-    find gives as pid -> (name, start, CPU seconds)."""
+    find gives as pid -> (name, start, CPU seconds), a slot's CPU used by those
+    of users(CPU), pid -> CPU seconds."""
     began = moved = time.time()
     held = {}
     try:
@@ -145,7 +146,7 @@ def watch(minutes, limit, ghc, find, slots=None, agents=AGENTS, state=STATE,
         held = {f: v for f, v in held.items() if f in files}
         for f, c in files.items():
             if c.isdigit():
-                use = pinned(int(c))
+                use = users(int(c))
                 since, was = held.setdefault(f, (now, use))
                 if use.keys() - was.keys() or sum(
                         use[p] - was[p] for p in use if p in was) > 0.02 * (
@@ -198,7 +199,6 @@ def self_test():
     with tempfile.TemporaryDirectory() as d:
         writes = 'import time\nwhile 1: print(1, flush=True); time.sleep(.1)'
         loop, sleeps = 'while 1: pass', 'import time; time.sleep(60)'
-        cpu = next(c for c in os.sched_getaffinity(0) if not pinned(c))
 
         def run(i, code, name=None, pin=False):
             p = subprocess.Popen(
@@ -215,10 +215,14 @@ def self_test():
                 t = table()
                 return {p.pid: (n or t[p.pid][1], *t[p.pid][2:4])
                         for p, n in ps if p.pid in t}
+
+            def users(c):
+                return {p: s for p, s in pinned(c).items()
+                        if p in [q.pid for q, _ in ps]}
             if slot:
                 open(f'{d}/slot{i}', 'w').write(str(cpu))
             kw = dict(slots=f'{d}/slot{i}' if slot else None, agents='',
-                      state=f'{d}/state{i}', every=0.2)
+                      state=f'{d}/state{i}', every=0.2, users=users)
             if twice:
                 watch(0.005, 1, 1, find, **kw)
                 time.sleep(2)
@@ -244,7 +248,9 @@ def self_test():
             t.start()
         for t in ts:
             t.join()
-        # One after the other, both on the one CPU.
+        # One after the other, both on the one CPU, taken only now: where
+        # session-limits.py runs, it has moved this process to its CPUs since.
+        cpu = min(os.sched_getaffinity(0))
         case(8, 'a slot not used', [writes], 1, 'nothing has used', 0.2,
              slot=True)
         case(9, 'a slot in use', [writes, 'import time\nwhile 1:\n'

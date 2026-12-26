@@ -10591,6 +10591,25 @@
     "ok   a.hs#L3 @",
     "asked 3"
    ]
+  },
+  {
+   "id": "stall-watch-01",
+   "program": "stall-watch.py",
+   "name": "the self-test failed wherever a queue or a limiter of CPUs was at work: its cases of a slot took a CPU to which no process of the machine was pinned, and took it at the start, before tools/session-limits.py had moved the test off the CPUs that are not the session's",
+   "family": "environment-decides",
+   "fix_rev": "self",
+   "trigger": "a process of another program pinned to each CPU and using it; and, apart, a CPU chosen that session-limits.py then takes from the pinned process",
+   "ok": "the self-test passes: a slot's cases look at their processes alone, on a CPU taken once the others have run",
+   "bug": "StopIteration with the queue of tools/cpu-queue.py full; FAIL a slot in use, the CPU taken being the limiter's to refuse",
+   "proved": "ran",
+   "harm": "fired",
+   "discovery": "in-use",
+   "notes": "2026-12-26: check-all reported 14 mutants of stall-watch.py as not judged, the self-test red in the copy, while eight CPUs of sixteen were held by session-limits.py and shared by cpu-queue.py. Both ways were watched; the case plants the first, in the process, by a pinned() that adds one more process.",
+   "unit": "(globals().update(every=pinned), globals().update(pinned=lambda c: {**every(c), 1: time.time()}), self_test())[-1]",
+   "expect_exit": 0,
+   "expect_text": "stall-watch self-test: ok",
+   "bug_exit": 1,
+   "bug_text": "StopIteration"
   }
  ]
 }
