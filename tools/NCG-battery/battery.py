@@ -115,7 +115,7 @@ and pkgcmp.py:
               tools/NCG-scale/report.py with the base's file first
   tickets     OUT/tix-LABEL.tsv, tickets.py's table, for tickets.py compare
   utf8        OUT/utf8-LABEL.tsv, utf8.py's table, for tickets.py compare
-  fuzz        OUT/fuzz-LABEL/result-0.txt to result-2.txt, tools/NCG-fuzz/run.py's
+  fuzz        OUT/fuzz-LABEL/result-0.txt to result-5.txt, tools/NCG-fuzz/run.py's
               lines of a lane's seeds, the program and logs of each seed
               not ok under OUT/fuzz-LABEL/fail, and OUT/fuzz-LABEL.txt, run.py
               --report's count of them
@@ -254,18 +254,21 @@ The settings, each stated here and nowhere else:
     and levels, on CPUS' first CPU (Mikolaj's ruling 202, 2026-11-09).
 16. The fuzz part runs tools/NCG-fuzz/run.py's every flag set by the label's
     stage-2 compiler and by ghc-FUZZ_BASE's, the series' base (master
-    37ad471050), over FUZZ_LANES * FUZZ_PER_LANE seeds from FUZZ_FIRST,
-    a lane a run of FUZZ_PER_LANE of them on each of CPUS' last FUZZ_LANES
-    CPUs, so that it fails on any seed whose outputs differ, whose compile
-    panics or fails, the assembler's errors among them, or whose program
-    crashes (Mikolaj's ruling 202, 2026-11-09), but for a panic
+    37ad471050), over FUZZ_SEEDS, a first seed and the seeds of each of
+    FUZZ_LANES lanes for gen.py's plain programs and then for its boxed
+    ones, a kind's lanes on CPUS' last CPUs, one on each, so that it fails
+    on any seed whose outputs differ, whose compile panics or fails, the
+    assembler's errors among them, or whose program crashes (Mikolaj's
+    ruling 202, 2026-11-09), but for a panic
     of https://gitlab.haskell.org/ghc/ghc/-/work_items/27915,
     https://gitlab.haskell.org/ghc/ghc/-/work_items/28088,
     https://gitlab.haskell.org/ghc/ghc/-/work_items/27694 or
     https://gitlab.haskell.org/ghc/ghc/-/work_items/27638, open upstream,
     which run.py knows by its text and counts: these fall at seeds that move
     from compiler to compiler, so that no list of seeds passed over serves
-    every commit's. On three otherwise idle CPUs it takes about ten minutes.
+    every commit's. A plain program takes about 14 s of a CPU and a boxed
+    one 27 s, so that on three otherwise idle CPUs the part takes about 19
+    minutes, 8 of them for the boxed ones.
     FUZZ_SECONDS bounds a lane, which fails if stopped short of its seeds.
 17. a2t-full counts every cell of A2T's tables, as the full A2T runs did, and
     a2t-groups one cell of each group of them, as a candidate was counted first
@@ -339,8 +342,8 @@ MIN_FREE = 20  # 14: GiB
 FUZZ_BASE = 'rb'  # 16
 # the commit of FUZZ_BASE's tree, master 37ad471050, the series' base
 FUZZ_BASE_COMMIT = '37ad47105079d55e0da68f3c660f9bbd2e18047a'
-FUZZ_FIRST, FUZZ_PER_LANE, FUZZ_LANES = 1000000, 50, 3  # 16
-FUZZ_SECONDS = 3600  # 16
+FUZZ_LANES, FUZZ_SEEDS = 3, ((1000000, 50), (10000000, 17))  # 16
+FUZZ_SECONDS = 5400  # 16
 
 # Under the work directory.
 NOFIB_RUN = ('nofib-r/nofib/dist-newstyle/build/x86_64-linux/ghc-9.12.4/'
@@ -813,13 +816,13 @@ def fuzz_part(work, t, label, cpus, outdir, fz=FUZZ_RUN):
            f'[ -x {q(ghc)} ] || {{ echo "fuzz {label}: no {ghc}"; exit 2; }}',
            f'[ -e {q(d)} ] && {{ echo "fuzz {label}: {d} exists"; exit 2; }}',
            f'mkdir -p {q(d)}']
-    for i, cpu in enumerate(cpus):
-        argv = (['python3', fz, '--work', work, '--out', d,
-                 '--first', str(FUZZ_FIRST + i * FUZZ_PER_LANE), '--count', str(FUZZ_PER_LANE),
+    lanes = [(first + k * n, n, cpu) for first, n in FUZZ_SEEDS for k, cpu in enumerate(cpus)]
+    for i, (first, n, cpu) in enumerate(lanes):
+        argv = (['python3', fz, '--work', work, '--out', d, '--first', str(first), '--count', str(n),
                  '--tag', str(i), str(i), cpu, str(FUZZ_SECONDS), ghc, FUZZ_BASE])
         out.append(f'{shlex.join(argv)} > {q(f"{d}/lane{i}.log")} 2>&1 & z{i}=$!')
     return '\n'.join(out + [
-        'e=0', *[f'wait $z{i} || e=2' for i in range(len(cpus))],
+        'e=0', *[f'wait $z{i} || e=2' for i in range(len(lanes))],
         f'python3 {q(fz)} --report {q(d)}/result-*.txt > {q(txt)} 2>&1',
         f'echo "fuzz {label} exit $e $(date +%T): $(head -1 {q(txt)})"',
         '[ $e = 0 ] || exit 2'])
@@ -1462,11 +1465,12 @@ def self_test():
             bad.append(f'the tickets ran {of("tickets")}')
         if of('utf8') != [f'run {g1}/ghc-x {o}/utf8-x.tsv 4']:
             bad.append(f'the Text scan ran {of("utf8")}')
-        want = [f'--work {w} --out {o}/fuzz-x --first {FUZZ_FIRST + i * FUZZ_PER_LANE}'
-                f' --count {FUZZ_PER_LANE} --tag {i} {i} {c} {FUZZ_SECONDS} {g1}/ghc-x'
-                f' {FUZZ_BASE}' for i, c in enumerate(('4', '5', '6'))]
-        rep = f'--report {o}/fuzz-x/result-0.txt {o}/fuzz-x/result-1.txt {o}/fuzz-x/result-2.txt'
-        if sorted(of('fuzz')[:3]) != want or of('fuzz')[3:] != [rep]:
+        want = [f'--work {w} --out {o}/fuzz-x --first {first} --count {n} --tag {i} {i} {c}'
+                f' {FUZZ_SECONDS} {g1}/ghc-x {FUZZ_BASE}' for i, (first, n, c) in enumerate(
+                    ((1000000, 50, 4), (1000050, 50, 5), (1000100, 50, 6),
+                     (10000000, 17, 4), (10000017, 17, 5), (10000034, 17, 6)))]
+        rep = '--report ' + ' '.join(f'{o}/fuzz-x/result-{i}.txt' for i in range(6))
+        if sorted(of('fuzz')[:6]) != sorted(want) or of('fuzz')[6:] != [rep]:
             bad.append(f'the random test ran {of("fuzz")}')
         # Every build counted by the wrapper into a directory of its own.
         want = sorted({f'{w}/vpapi/wstats-{bd}-{lab}|dir' for bd in ('cdist', 'dist', 'mdist')

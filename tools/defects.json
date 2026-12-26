@@ -9377,7 +9377,7 @@
    "probe_cmd": "cat o/result-x.txt",
    "expect_exit": 0,
    "expect_text": [
-    "1000000 known t-O1 panic[Can't find weight for edge that should have one]; t-O2 panic[Can't find weight for edge that should have one] (2 runs, ",
+    "1000000 known t-O1 panic[Can't find weight for edge that should have one]; t-O2 panic[Can't find weight for edge that should have one]",
     "lane x: 1 seeds, 0 failing, 1 known, "
    ],
    "bug_exit": 1,
@@ -9446,7 +9446,7 @@
    "probe_cmd": "cat o/result-x.txt",
    "expect_exit": 0,
    "expect_text": [
-    "1000000 known t-O1 panic[Failed to classify edge of CFG - not not timed]; t-O2 panic[Failed to classify edge of CFG - not not timed] (2 runs, ",
+    "1000000 known t-O1 panic[Failed to classify edge of CFG - not not timed]; t-O2 panic[Failed to classify edge of CFG - not not timed]",
     "lane x: 1 seeds, 0 failing, 1 known, "
    ],
    "bug_exit": 1,

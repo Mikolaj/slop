@@ -77,8 +77,8 @@ import bstats  # noqa: E402
 import nbcmp  # noqa: E402
 import pkgcmp  # noqa: E402
 import tickets  # noqa: E402
-from battery import (COMPILE_COST, FUZZ_FIRST, FUZZ_LANES, FUZZ_PER_LANE,  # noqa: E402
-                     FUZZ_RUN, NOISE, WORK, load_noise)
+from battery import (COMPILE_COST, FUZZ_LANES, FUZZ_RUN, FUZZ_SEEDS,  # noqa: E402
+                     NOISE, WORK, load_noise)
 
 NOFIB = {'instr': 0.002, 'alloc': 0.002, 'calloc': 0.002, 'size': 0.002, 'cinstr': 0.01}
 PKG = {'containers': 0.001, 'megaparsec': 0.001, 'vector': 0.0005}
@@ -318,9 +318,8 @@ def fuzz(outdir, a, b):
     setting 16 runs has a line and every line is ok or known; the failing seeds
     named, with run.py --report's count of what failed and of each known issue's
     seeds."""
-    top = FUZZ_FIRST + FUZZ_LANES * FUZZ_PER_LANE
-    want = set(range(FUZZ_FIRST, top))
-    out = [f'fuzz, the {len(want)} seeds from {FUZZ_FIRST} to {top - 1}']
+    want = {s for first, n in FUZZ_SEEDS for s in range(first, first + FUZZ_LANES * n)}
+    out = [f'fuzz, the {len(want)} seeds {spans(want)}']
     for lab in (a, b):
         d = os.path.join(outdir, f'fuzz-{lab}')
         files = sorted(glob.glob(os.path.join(glob.escape(d), 'result-*.txt')))
@@ -463,16 +462,17 @@ def self_test():
                          f'W3 -O2\tper-element\t{100 * (1 + (k - 1) / 10):.3f}\n')
         # The random test: A whole, a seed known, B a seed failing and its last
         # ten seeds not run, S its last seed not run, F its first seed failing.
-        top = FUZZ_FIRST + FUZZ_LANES * FUZZ_PER_LANE
-        want = list(range(FUZZ_FIRST, top))
+        lanes = [range(first + k * n, first + (k + 1) * n) for first, n in FUZZ_SEEDS
+                 for k in range(FUZZ_LANES)]
+        want = [s for x in lanes for s in x]
         first, kseed, failed, tail = want[0], want[5], want[-11], want[-10:]
         w27915 = "panic[Can't find weight for edge that should have one]"
 
         def plant_fuzz(lab, fail=(), drop=(), known=()):
             os.makedirs(f'{o}/fuzz-{lab}')
-            for i in range(FUZZ_LANES):
+            for i, seeds in enumerate(lanes):
                 with open(f'{o}/fuzz-{lab}/result-{i}.txt', 'w') as fh:
-                    for s in range(FUZZ_FIRST + i * FUZZ_PER_LANE, FUZZ_FIRST + (i + 1) * FUZZ_PER_LANE):
+                    for s in seeds:
                         if s in drop:
                             continue
                         fh.write(f'{s} FAIL outputs differ: t-O1/d,b-O0/d | t-O2/d (20 runs, 5s)\n'
