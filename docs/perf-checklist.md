@@ -1093,7 +1093,9 @@ are in its docstring: read it before the first run.
   census over the cells of orthotope's specialisation benchmark that moved
   between two builds, counted in-process by the benchmark itself, resuming where
   an earlier count stopped, over lanes, one a CPU (give CPUs on separate cores),
-  and grouped by `read`.
+  or through the queue of `tools/cpu-queue.py` where sessions or agents share
+  CPUs, and grouped by `read`; `join` puts two counts made apart into the form
+  `read` takes, so that a parent counted once serves every variant.
 - `tools/pragma-calls.py`: whether removing a diff's pragmas changed the Core,
   DEAD or MOVED per module, which does not make a pragma removable: P's rule
   on removing keeps it; with `--inline`, each INLINE target CALLED, COPIED

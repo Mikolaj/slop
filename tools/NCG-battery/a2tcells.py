@@ -11,6 +11,7 @@ Usage: python3 tools/NCG-battery/a2tcells.py cells [--groups] FORCED SUMMED
            [--reps R] [--meminfo FILE] CPUS BIN FORCED SUMMED OUT
        python3 tools/NCG-battery/a2tcells.py census [--reps R] [--meminfo FILE]
            CPUS BIN_A BIN_B FORCED SUMMED CELLS OUT
+       python3 tools/NCG-battery/a2tcells.py join COUNT_A COUNT_B FORCED SUMMED OUT
        python3 tools/NCG-battery/a2tcells.py read COUNTS...
        python3 tools/NCG-battery/a2tcells.py --self-test
 
@@ -63,6 +64,11 @@ the caller's (battery.py runs count under setarch -R). count exits 0 when every
 cell was counted and 2 when one was not, BIN's list differs or an input is
 missing or unreadable.
 
+CPUS of count and census written queue:FOLDER,MIB,SECONDS makes each shard
+a command of the queue of tools/cpu-queue.py in FOLDER, which gives it a CPU
+in its turn, with at most MIB of data and for at most SECONDS; a shard cut
+then is resumed as a count stopped is.
+
 The binary's bench/Cells.hs names the cells and sizes their N as above; the
 branch pr-mikolaj-toVectorListT's has no `--cells groups`, which count --groups
 passes.
@@ -89,6 +95,13 @@ and the clock's ticks move.  A count whose file holds every cell runs no more,
 but for one at three repetitions or more holding a cell without figures, which
 counts that cell again, so that a census stopped resumes; the files beside OUT
 are the one census's.  It exits 0 when every cell has figures and 2 otherwise.
+
+join writes to OUT, in the census form, the cells that two counts made apart
+both have, COUNT_A and COUNT_B, in COUNT_A's order, N by the tables, and says
+how many cells either has alone: a count to compare with several others is
+made once. Make both over one list and the same tables, a cell's figure moving
+with N and with the cells before it. Nothing is counted again. It exits 0
+when every cell joined has figures and 2 otherwise.
 
 read summarises census count files, a cell's last line in a file standing for it
 and a line of seven fields, eight where it has no figures, carrying no bytes,
@@ -135,6 +148,10 @@ AGAIN = 3
 # state, and the RTS options they run under: the clock's ticks stopped.
 LONE = 5
 LONE_RTS = ('+RTS', '-V0', '-RTS')
+# What CPUS starts with where the shards go through a queue of CPUs.
+QUEUE = 'queue:'
+CPU_QUEUE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                         'cpu-queue.py')
 
 
 class Unreadable(Exception):
@@ -189,6 +206,17 @@ def lanes(todo, cpus, work):
     for t in ts:
         t.join()
     return all(ok)
+
+
+def cpus_of(arg):
+    """CPUS as count takes it: its CPUs' numbers, or the words that open
+    a command for the queue it names."""
+    if not arg.startswith(QUEUE):
+        return arg.split(',')
+    words = arg[len(QUEUE):].rsplit(',', 2)
+    if len(words) != 3 or not all(w.isdigit() for w in words[1:]):
+        raise Unreadable(f'{arg}: not {QUEUE}FOLDER,MIB,SECONDS')
+    return (sys.executable, CPU_QUEUE, *words)
 
 
 def cell_parts(cell):
@@ -315,11 +343,14 @@ def count(cpus, binary, forced, summed, out, groups=False, shards=SHARDS, meminf
               + ''.join(f'; {x}' for x in r.stderr.split('\n')[:3] if x), file=sys.stderr)
         return 2
     parts = [f'{out}.part{i}' for i in range(shards)]
+    # Through a queue every shard waits there, in a lane without a CPU.
+    queued, cpus = (cpus, [None] * shards) if isinstance(cpus, tuple) else ((), cpus)
 
     def work(i, cpu):
         while mem_available_kb(meminfo) < MEM_FLOOR_KB:
             time.sleep(poll)
-        r = subprocess.run([binary, *rts, '--cells', sel, '--count', '--reps', str(reps), *tables,
+        r = subprocess.run([*queued, binary, *rts, '--cells', sel, '--count',
+                            '--reps', str(reps), *tables,
                             '--shard', f'{i}/{shards}', '--out', parts[i]]
                            + (['--cpu', cpu] if cpu is not None else []),
                            capture_output=True, text=True, stdin=subprocess.DEVNULL)
@@ -375,6 +406,24 @@ def joined(mode, cell, n, fa, fb):
                 str(st), *by]
     return [mode, cell, str(n), '-', '-', '-', str(st), *by,
             f'A status {fa[2]}, B status {fb[2]}']
+
+
+def join(path_a, path_b, forced, summed, out):
+    """The census lines of the cells that both counts have, written to out,
+    and the line saying how many."""
+    tabs = {'forced': table(forced), 'summed': table(summed)}
+    a, b = a2t_lines(path_a), a2t_lines(path_b)
+    both = [x for x in a if x in b]
+    lines = []
+    for x in both:
+        mode, cell = ('summed', x[len(SUMMED):]) if x.startswith(SUMMED) else ('forced', x)
+        lines.append(joined(mode, cell, calls(tabs[mode], cell), a[x], b[x]))
+    with open(out, 'w') as fh:
+        fh.write(''.join('\t'.join(x) + '\n' for x in lines))
+    bad = sum(x[5] == '-' for x in lines)
+    return [f'{len(both)} cells joined into {out}, {bad} without figures;'
+            f' {len(a) - len(both)} in {path_a} alone, {len(b) - len(both)} in'
+            f' {path_b} alone'], 0 if both and not bad else 2
 
 
 def median_lines(runs):
@@ -581,12 +630,14 @@ def main(argv):
             print(f'{len(want)} cells, {ngroups} groups', file=sys.stderr)
             return 0
         elif cmd == 'count' and len(a) == 5:
-            return count(a[0].split(','), *a[1:], groups=groups, meminfo=meminfo,
+            return count(cpus_of(a[0]), *a[1:], groups=groups, meminfo=meminfo,
                          cells_path=given.get('--cells'), reps=int(reps))
         elif cmd == 'census' and len(a) == 7:
-            return census(a[0].split(','), *a[1:], reps=int(reps), meminfo=meminfo)
+            return census(cpus_of(a[0]), *a[1:], reps=int(reps), meminfo=meminfo)
         elif cmd == 'rows' and len(a) == 4:
             out, rc = row_cells(*a)
+        elif cmd == 'join' and len(a) == 5:
+            out, rc = join(*a)
         elif cmd == 'read' and a:
             out, rc = read(a)
     except (Unreadable, OSError) as e:
@@ -878,6 +929,47 @@ def self_test():
                       f'{d}/bin', f'{d}/forced', f'{d}/summed', f'{d}/twice.tsv'])
             if r != 2 or [x for x in logged() if ' --count ' in x]:
                 bad.append(f'count --cells of a cell twice: exit {r}, ran {logged()}')
+            # Through a queue: each shard a command of it, pinned by it and not
+            # by the binary, its use left in the folder; a queue misnamed
+            # exits 2 and counts nothing.
+            os.mkdir(f'{d}/queue')
+            with open(f'{d}/queue/cpus', 'w') as fh:
+                fh.write(' '.join(map(str, sorted(os.sched_getaffinity(0)))))
+            open(log, 'w').close()
+            out = f'{d}/queued.tsv'
+            with contextlib.redirect_stderr(io.StringIO()):
+                r = count(cpus_of(f'queue:{d}/queue,900,60'), f'{d}/bin', f'{d}/forced',
+                          f'{d}/summed', out, shards=2, meminfo=f'{d}/meminfo',
+                          cells_path=f'{d}/census')
+            runs = [x for x in logged() if ' --count ' in x]
+            use = rows_of(f'{d}/queue/used')
+            if r or [x.split('\t')[0] for x in rows_of(out)] != names or len(runs) != 2 \
+                    or any('--cpu' in x for x in runs) or len(use) != 2 \
+                    or not all(f'900 60 {d}/bin --cells' in x for x in use):
+                bad.append(f'count through a queue: exit {r}, ran {runs}, used {use}')
+            open(log, 'w').close()
+            r = main(['count', '--cells', f'{d}/census', f'queue:{d}/queue,60', f'{d}/bin',
+                      f'{d}/forced', f'{d}/summed', out])
+            if r != 2 or logged():
+                bad.append(f'a queue misnamed: exit {r}, ran {logged()}')
+            # join: the cells of both counts in A's order, a summed one's mode
+            # and N its table's, those of one count left out and numbered, one
+            # without figures failing it.
+            fig = '\t30.0\t0\t8.0\n'
+            large, small = 'Dynamic/fold/large/dense/boxed', 'Dynamic/fold/small/dense/boxed'
+            for f, t in (('ja', f'{large}{fig}summed:{small}{fig}Dynamic/a/small/b/boxed{fig}'),
+                         ('jb', f'summed:{small}\t33.0\t0\t16.0\n{large}{fig}'),
+                         ('jc', f'{large}\t-\t2\t-\n')):
+                with open(f'{d}/{f}', 'w') as fh:
+                    fh.write(t)
+            msg, r = join(f'{d}/ja', f'{d}/jb', f'{d}/forced', f'{d}/summed', f'{d}/j')
+            if r or rows_of(f'{d}/j') != [
+                    f'forced\t{large}\t200\t30.0\t30.0\t1.0000\t0\t8.0\t8.0',
+                    f'summed\t{small}\t200000\t30.0\t33.0\t1.1000\t0\t8.0\t16.0'] \
+                    or f'1 in {d}/ja alone, 0 in' not in msg[0]:
+                bad.append(f'join: exit {r}, {msg}, wrote {rows_of(f"{d}/j")}')
+            if join(f'{d}/ja', f'{d}/jc', f'{d}/forced', f'{d}/summed', f'{d}/j')[1] != 2:
+                bad.append('join passed a cell without figures')
             # A BIN that does not exist, or an OUT in a directory that does
             # not, exits 2 rather than raising (NCG-battery-22).
             for argv in ([f'{d}/nobin', f'{d}/forced', f'{d}/summed', f'{d}/nobin.tsv'],
