@@ -9758,6 +9758,21 @@
    "bug_text": "report---dry-T.txt"
   },
   {
+   "id": "NCG-battery-24",
+   "program": "NCG-battery/a2tcells.py",
+   "name": "a2tcells.py's self-test looked 0.3 s after its start whether a lane counted while memory was short, so on a busy machine it passed with the wait for memory removed: the lane had not come so far",
+   "family": "vacuous-check",
+   "fix_rev": "self",
+   "trigger": "a2tcells.py --self-test without the wait of count()'s work, on a machine where starting two processes takes over 0.3 s",
+   "ok": "it looks once the lane has read the free memory or has counted, and fails with the wait removed",
+   "bug": "the mutant 'NCG-battery a2tcells memory floor ignored' survived",
+   "proved": "ran",
+   "harm": "latent",
+   "discovery": "in-use",
+   "notes": "2026-12-26: check-all's mutants under a load of 27 on 16 CPUs left that mutant uncaught once; it was caught in both repeats of it alone.",
+   "no_audit": "other:the-case-is-a-mutant-on-a-busy-machine"
+  },
+  {
    "id": "plan-check-01",
    "program": "plan-check.py",
    "name": "check 2 reported every citation an entry did not get back, a pointer and an amendment alike, so the one amendment unreadable from the amended side sat among hundreds of pointers, and the exit status ignored it",

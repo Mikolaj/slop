@@ -1090,18 +1090,30 @@ def self_test():
         with open(f'{d}/meminfo', 'w') as fh:
             fh.write('MemAvailable:   100 kB\n')
 
+        # Freed once the lane has read that there is too little, or has counted
+        # all the same, so that a busy machine changes no verdict.
+        real, early, low = mem_available_kb, [], threading.Event()
+
+        def polled(path):
+            low.set()
+            return real(path)
+
         def free():
-            time.sleep(0.3)
+            until = time.time() + 60
+            while not low.is_set() and ' --count ' not in open(log).read() and time.time() < until:
+                time.sleep(0.02)
             early.append(open(log).read())
-            with open(f'{d}/meminfo', 'w') as fh:
+            with open(f'{d}/meminfo2', 'w') as fh:
                 fh.write('MemAvailable:   9000000 kB\n')
+            os.replace(f'{d}/meminfo2', f'{d}/meminfo')
         open(log, 'w').close()
-        early = []
+        globals()['mem_available_kb'] = polled
         th = threading.Thread(target=free)
         th.start()
         r = count(['3'], f'{d}/bin', f'{d}/forced', f'{d}/summed', f'{d}/out.tsv', shards=1,
                   meminfo=f'{d}/meminfo', poll=0.05)
         th.join()
+        globals()['mem_available_kb'] = real
         if r or len(early) != 1 or ' --count ' in early[0] or ' --list ' not in early[0]:
             bad.append(f'counted under the memory floor: exit {r}, {early}')
         # lanes: a cell that raises fails the run and its lane goes on.
