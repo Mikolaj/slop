@@ -10610,6 +10610,46 @@
    "expect_text": "stall-watch self-test: ok",
    "bug_exit": 1,
    "bug_text": "StopIteration"
+  },
+  {
+   "id": "cpu-queue-06",
+   "program": "cpu-queue.py",
+   "name": "a run that was cut, by a signal or at the end of its time, left behind each process that ignored the TERM or was in a process group of its own, as one under another timeout: timeout gives its KILL only while the program itself has not ended, so the process ran on and kept the CPU",
+   "family": "unverified-state",
+   "fix_rev": "self",
+   "trigger": "a program that ends at the TERM while a process it started ignores it",
+   "ok": "whatever holds the CPU's lock after the cut gets a TERM, and a KILL 10 s later; the CPU is free when cpu-queue.py exits",
+   "bug": "exit 143 or 124 at once, and the CPU held until the process ends by itself",
+   "proved": "ran",
+   "harm": "fired",
+   "discovery": "in-use",
+   "notes": "2026-12-26: the GHC of a build ended by a TERM to cpu-queue.py ran on for 25 minutes on one of the eight CPUs of the queue. The case is the end of the time; the self-test has the signal and the group of another timeout too.",
+   "plant_cmd": "python3 -c 'import os; print(min(os.sched_getaffinity(0)))' > cpus",
+   "unit": "(run(os.getcwd(), 9, 1, ['sh', '-c', '(trap \"\" TERM; sleep 14) & wait']), time.sleep(1), 'CPU ' + ('held' if lock(os.getcwd() + '/' + open('cpus').read().strip()) is None else 'free'))[-1]",
+   "expect_exit": 0,
+   "expect_text": "CPU free",
+   "bug_exit": 0,
+   "bug_text": "CPU held"
+  },
+  {
+   "id": "cpu-queue-07",
+   "program": "cpu-queue.py",
+   "name": "the self-test killed a cpu-queue.py as soon as its program ran, which on a busy machine is before it has taken its ticket out of the queue, and the next case then found two tickets where it left one",
+   "family": "environment-decides",
+   "fix_rev": "self",
+   "trigger": "a cpu-queue.py that is slow to remove its ticket, as on a busy machine",
+   "ok": "the case waits until the ticket is gone too, as the case of a signal does",
+   "bug": "FAIL a ticket whose owner is gone: expected (1, 0, []), got (2, 0, [...])",
+   "proved": "ran",
+   "harm": "fired",
+   "discovery": "in-use",
+   "notes": "2026-12-26: check-all reported 24 mutants of cpu-queue.py as not judged, the self-test red in the copy; one of six self-tests run at once failed so.",
+   "plant_cmd": "printf '%s\\n' '#!/usr/bin/env python3' 'import os, runpy, sys, time' 'if sys.argv[1] == \"-c\":' '    os.execv(sys.executable, sys.argv)' 'real = os.unlink' 'os.unlink = lambda p: (time.sleep(.4), real(p))' 'sys.argv = sys.argv[1:]' 'runpy.run_path(sys.argv[0], run_name=\"__main__\")' > slow && chmod +x slow",
+   "unit": "(setattr(sys, 'executable', os.path.abspath('slow')), self_test())[-1]",
+   "expect_exit": 0,
+   "expect_text": "cpu-queue self-test: ok",
+   "bug_exit": 0,
+   "bug_text": "FAIL a ticket whose owner is gone"
   }
  ]
 }

@@ -10,7 +10,8 @@ then runs it there for at most SECONDS, each of its processes with at most MIB
 of data (the queue does not add them up), and tells it the CPU's number in
 QUEUE_CPU. The exit is the program's, 124 when the time was over, 137 when it
 took a KILL to end it, 143 when a signal to cpu-queue.py ended the wait or the
-run, 2 when nothing was queued. --used adds up the runs of the last HOURS, 24
+run, 2 when nothing was queued. A run that is cut gets a TERM, and what is left
+of it 10 s later a KILL. --used adds up the runs of the last HOURS, 24
 by default, which leave a line each in FOLDER/used.
 
 All who share the CPUs name one FOLDER and write its files, of which only cpus
@@ -37,8 +38,10 @@ across sandboxes.
 """
 
 import collections
+import contextlib
 import datetime
 import fcntl
+import glob
 import os
 import re
 import resource
@@ -145,6 +148,35 @@ def early(folder, seconds, words, short):
             + (short[1] if seconds <= short[0] else 0))
 
 
+def holders(path):
+    """The other processes that hold the lock on the file at PATH; one that only
+    tries for it has the file open too, but not the lock."""
+    found = set()
+    for fd in glob.glob('/proc/[0-9]*/fd/*'):
+        pid = int(fd.split('/')[2])
+        try:
+            if pid != os.getpid() and os.readlink(fd) == path:
+                with open(fd.replace('/fd/', '/fdinfo/')) as f:
+                    if 'FLOCK' in f.read():
+                        found.add(pid)
+        except OSError:
+            pass
+    return found
+
+
+def end_rest(path):
+    """End what a run that was cut has left on the CPU of PATH. `timeout` is
+    done once the program has ended: a process of it that ignored the TERM, or
+    that is in a group of its own, as one under another `timeout`, goes on."""
+    for sig in signal.SIGTERM, signal.SIGKILL:
+        for pid in holders(path):
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, sig)
+        deadline = time.monotonic() + 10
+        while holders(path) and time.monotonic() < deadline:
+            time.sleep(0.2)
+
+
 def run(folder, mib, seconds, argv):
     """Queue ARGV and run it, as the usage says; the exit code."""
     numbers = {'mib': 1, 'available': 1, 'short': 2}
@@ -188,12 +220,14 @@ def run(folder, mib, seconds, argv):
         pass_fds=[held], env={**os.environ, 'QUEUE_CPU': cpu})
     remove(f'{queue}/{mine}')
     os.close(ticket)
-    os.close(held)
     while child.poll() is None:
         if signal.sigwait([*stops, signal.SIGCHLD]) != signal.SIGCHLD:
             child.terminate()  # timeout hands it on, and KILL 10 s after
             child.wait()
             child.returncode = 143
+    if child.returncode == 143 or time.monotonic() - began >= seconds:
+        end_rest(os.path.realpath(f'{folder}/{cpu}'))
+    os.close(held)  # kept so far, or what end_rest finds may be another's
     code = child.returncode if child.returncode >= 0 else 128 - child.returncode
     use = resource.getrusage(resource.RUSAGE_CHILDREN)
     line = [time.strftime('%Y-%m-%dT%H:%M'), cpu,
@@ -339,8 +373,9 @@ def self_test():
     def killed():
         d = folder('killed')
         p = start(d, '9', '9', 'sh', '-c', '> on; sleep 1.5')
-        until(lambda: os.path.exists(d + '/on'))
+        until(lambda: os.path.exists(d + '/on') and tickets(d) == [])
         p.kill()
+        p.wait()
         check('the CPU while the program runs on', False, is_free(d))
         check('the CPU once it has ended', True, until(lambda: is_free(d)))
         write(d + '/cpus', '')
@@ -361,6 +396,24 @@ def self_test():
         check('a program that ignores TERM', 137, end(
             d, '9', '1', 'sh', '-c', 'trap "" TERM; sleep 14; > late')[0])
         check('what it did after', False, os.path.exists(d + '/late'))
+
+    def left():
+        ds = [folder(n) for n in ('left at a signal', 'left at the time')]
+        ps = [start(d, '9', s, 'sh', '-c', words) for d, s, words in zip(
+            ds, '91', ('> on; timeout 14 sleep 14; > late',
+                       '(trap "" TERM; sleep 14) & wait'))]
+        until(lambda: os.path.exists(ds[0] + '/on'))
+        with open(f'{ds[0]}/{cpu}') as f:
+            started.append(subprocess.Popen(['sleep', '20'],
+                                            pass_fds=[f.fileno()]))
+            tries = started[-1]
+        ps[0].terminate()
+        check('the exits of runs that leave a process', [143, 124],
+              [p.wait(20) for p in ps])
+        check('the CPU after runs that leave a process', [True, True],
+              [until(lambda: is_free(d), 1) for d in ds])
+        check('one that has the file open without its lock', None,
+              tries.poll())
 
     def exits():
         d = folder('exits', limits='mib 200')
@@ -424,7 +477,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')"""])
         os.unlink(d + '/used')
         check('no table', 2, end(d, '--used')[0])
     ts = [threading.Thread(target=t) for t in (
-        order, taken, stopped, killed, stubborn, exits, ticket, table)]
+        order, taken, stopped, killed, stubborn, left, exits, ticket, table)]
     hook, threading.excepthook = threading.excepthook, lambda e: (
         bad.append(e), hook(e))
     for t in ts:
