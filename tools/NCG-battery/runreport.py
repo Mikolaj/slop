@@ -43,12 +43,16 @@ nofib runs each program once a label and A2T counts each cell once, so a
 row of theirs whose move lies within the noise recorded for that row, in
 pins/noise.tsv beside this script (noisepin.py's, which says from what),
 is tagged `(within noise)`, its figures as they are: as a package row's
-`overlap`, its move is no evidence of the code. A row the table lacks is
-not tagged, and a listing's count of rows moving by its bar is followed by
-how many of them are within noise where any is; a report made without the
-table says so in its second line. A section whose tables are missing says
-so and the others go on. The work directory is battery.py's, dist-ghcho by
-default. Exits 0 when the report was written.
+`overlap`, its move is no evidence of the code. Nor is that of a containers
+or megaparsec row marked `+1 block`, whose bytes allocated differ by whole
+blocks of the nursery and its instructions by no more than those cost: it
+counts one call, and a block's end in that call costs some 550 to 1800
+instructions. A row the noise table lacks is not tagged, and a listing's
+count of rows moving by its bar is followed by how many of them are within
+noise where any is; a report made without the table says so in its second
+line. A section whose tables are missing says so and the others go on. The
+work directory is battery.py's, dist-ghcho by default. Exits 0 when the
+report was written.
 
 --check tests for each LABEL, or for each label with a LABEL.done in
 WORK/battery/rebuild where none is given, whether every record the report's
@@ -85,6 +89,9 @@ PKG = {'containers': 0.001, 'megaparsec': 0.001, 'vector': 0.0005}
 A2T, COMP_ALLOC, COMP_INSTR = 0.002, 0.001, 0.01
 SCALE = os.path.join(os.path.dirname(HERE), 'NCG-scale', 'report.py')
 WITHIN = ' (within noise)'
+# a block of the nursery: its bytes, and the most instructions that a count
+# of one call was seen to gain where one ended in it
+BLOCK, BLOCK_COST = 32768, 1800
 # compile-cost.py compare's line of a label: instructions, their change,
 # bytes allocated, their change
 CELL = re.compile(r'^\s+(\S+)\s+([\d,]+)\s+([+-][\d.]+)%\s+([\d,]+) B\s+([+-][\d.]+)%')
@@ -187,6 +194,15 @@ def spread_rows(A, B):
     return out
 
 
+def blocks(bytes_, instr):
+    """The mark of a row whose bytes allocated move by whole blocks and whose
+    instructions move the same way by no more than those blocks cost."""
+    n, rest = divmod(bytes_[1] - bytes_[0], BLOCK)
+    if rest or not n or not 0 <= (instr[1] - instr[0]) / n <= BLOCK_COST:
+        return ''
+    return f', {n:+d} block{"s" * (abs(n) != 1)}'
+
+
 def packages(work, a, b):
     v = os.path.join(work, 'vpapi')
     out = []
@@ -206,9 +222,10 @@ def packages(work, a, b):
                 else:
                     d = pkgcmp.DIRS[pkg]
                     rs = spread_rows(pkgcmp.load_spread(v, d, la), pkgcmp.load_spread(v, d, lb))
-                    ins = [(f'{k} ({how})', x, y) for k, x, y, how in rs]
                     A, B = (pkgcmp.load_spread(v, d, x, 'ALLOC') for x in (la, lb))
                     alloc = [(k, min(A[k]), min(B[k])) for k in A if B.get(k)]
+                    ins = [(f'{k} ({how}{blocks((min(A[k]), min(B[k])), (x, y))})', x, y)
+                           for k, x, y, how in rs]
                     out += pkgcmp.spread(v, d, la, lb, 0)[:1]
             except (ValueError, OSError) as e:
                 out.append(f'  not compared: {e}')
@@ -486,7 +503,8 @@ def self_test():
         # on a tree U too, beside its own.
         for run in ('cT-Q', 'cU-A'):
             nbcmp.plant(n, run, 'spectral/x', {'instr': 1010, 'alloc': 100}, [], [])
-            pkgcmp.write_csv(f'{w}/vpapi/cres/{run}/p-1.csv', [('All.s', 100, 1010), ('All.q', 50, 500)])
+            pkgcmp.write_csv(f'{w}/vpapi/cres/{run}/p-1.csv',
+                             [('All.s', 100, 1010), ('All.q', 50 + BLOCK, 750)])
         pkgcmp.write_csv(f'{w}/vpapi/res-cT-o1-Q-1.csv', [('All.v', 101, 2000)])
         n9 = len(want)
         # The noise: program instructions, the sample's c and the groups'
@@ -511,7 +529,8 @@ def self_test():
             bad.append(f'the report without a noise table: {bare[:200]!r}')
         for piece in ('nofib -O2\ncA-A to cT-Q: benchmarks run by both 1 (only cA-A: 0, only cT-Q: 0)\n',
                       'containers -O2\ncT-Q against cA-A: 2 benchmarks',
-                      '+1.000%  p/All.s (stable)  1000 1010\n  allocation by 0.10%: 0 up, 0 down\n'
+                      '+50.000%  p/All.q (stable, +1 block)  500 750\n    +1.000%  p/All.s (stable)'
+                      f'  1000 1010\n  allocation by 0.10%: 1 up, 0 down\n    +{BLOCK * 2}.000%  p/All.q  50 {50 + BLOCK}\n'
                       f'containers -O1\n  not compared: no runs in {w}/vpapi/cres/cQ-o1-Q\n',
                       'vector -O1\ngeometric mean TOT_INS',
                       '  allocation by 0.05%: 1 up, 0 down\n    +1.000%  All.v  100 101\n'):
@@ -565,6 +584,13 @@ def self_test():
                       f'  C: FAIL, no results in {o}/fuzz-C'):
             if piece not in text:
                 bad.append(f'the report lacks {piece!r}')
+        for by, ins, want_mark in (((50, 50 + BLOCK), (500, 750), ', +1 block'),
+                                   ((50 + 2 * BLOCK, 50), (4000, 1000), ', -2 blocks'),
+                                   ((50, 50 + BLOCK), (500, 501 + BLOCK_COST), ''),
+                                   ((50, 50 + BLOCK), (750, 500), ''),
+                                   ((50, 51 + BLOCK), (500, 750), ''), ((50, 50), (500, 750), '')):
+            if blocks(by, ins) != want_mark:
+                bad.append(f'blocks({by}, {ins}): {blocks(by, ins)!r}, not {want_mark!r}')
         # a label without groups, as any before ruling 473: not compared
         got = a2t(o, 'A', 'S', 'groups')
         if got[:1] != ['A2T groups'] or got[1:2] != [f'  not compared: [Errno 2] No such file'
