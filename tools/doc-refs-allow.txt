@@ -155,6 +155,19 @@ rts/Libdw.c
 rts/include/stg/MachRegs/ppc.h
 rts/include/stg/MachRegs/x86.h
 
+# Names in the records of GHC #28374 to #28377 and of the comment on
+# GHC #27316 (the docs/ghc-issue-*.md files whose headers name them), never
+# files of ~/slop: their reproducers, written into the reader's own scratch
+# directory from the texts.
+E3.hs
+E4.hs
+E5.hs
+I.hs
+O1.hs
+O7.hs
+O8.hs
+Q1.hs
+
 # Names in the GHC issue drafts and comment drafts staged in docs/ before
 # their filing, never files of ~/slop: files of GHC's tree that the bodies
 # name beside their links, by the short names GHC's own comments use, and the
