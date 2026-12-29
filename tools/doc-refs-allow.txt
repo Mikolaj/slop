@@ -168,6 +168,12 @@ O7.hs
 O8.hs
 Q1.hs
 
+# Names in docs/ghc-issue-ncg-division-index-register.md, the record of
+# GHC #28385, never files of ~/slop: its reproducers, written into
+# the reader's own scratch directory from the issue's text.
+Base.hs
+QuotRem.hs
+
 # Names in the GHC issue drafts and comment drafts staged in docs/ before
 # their filing, never files of ~/slop: files of GHC's tree that the bodies
 # name beside their links, by the short names GHC's own comments use, and the
