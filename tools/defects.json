@@ -10669,6 +10669,31 @@
    "expect_text": "FAIL: ['--agents', 'w1'] taken",
    "bug_exit": 0,
    "bug_text": "ctx-size self-test: ok"
+  },
+  {
+   "id": "NCG-battery-25",
+   "program": "NCG-battery/runreport.py",
+   "name": "two labels of different lengths were compared without a word, though the length of a label is part of every path of its builds and runs and moves instructions and allocation by itself",
+   "family": "unverified-state",
+   "fix_rev": "self",
+   "trigger": "runreport.py m92 n01b OUT",
+   "ok": "a refusal naming both lengths, exit 2 with nothing written, --unequal asking for the report all the same",
+   "bug": "a report whose rows past their bars came with the longer path",
+   "proved": "ran",
+   "harm": "fired",
+   "discovery": "in-use",
+   "notes": "2026-12-29: A2T counted again after a fix as n01b beside m92's and n01's. That labels of equal length alone compare was in the findings since November, and in battery.py's setting 12 for the packages, and no program held anyone to it.",
+   "invoke": [
+    "--work",
+    "{tmp}/w",
+    "m92",
+    "n01b",
+    "{tmp}/r.txt"
+   ],
+   "expect_exit": 2,
+   "expect_text": "labels of different lengths",
+   "bug_exit": 0,
+   "bug_text": "r.txt"
   }
  ]
 }

@@ -9,7 +9,7 @@ results) and the builds' (bstats.py compare); each section's summary, then
 every row moving by its threshold, up and down. rebuild.py writes it for the
 last label against the base's, fr00.
 
-Usage: python3 tools/NCG-battery/runreport.py [--work DIR] A B OUT
+Usage: python3 tools/NCG-battery/runreport.py [--work DIR] [--unequal] A B OUT
        python3 tools/NCG-battery/runreport.py [--work DIR] --check [LABEL...]
        python3 tools/NCG-battery/runreport.py --self-test
 
@@ -53,6 +53,13 @@ noise where any is; a report made without the table says so in its second
 line. A section whose tables are missing says so and the others go on. The
 work directory is battery.py's, dist-ghcho by default. Exits 0 when the
 report was written.
+
+Two labels of different lengths are refused, exit 2. A label is part of every
+path of its builds and of its runs' arguments, and a path a character longer
+moves the compiler's allocation, with it the collections' schedule, and the
+instructions of programs of identical code (setting 12 of battery.py). Measure
+again under a label of the other's length, or give --unequal for a report whose
+second line says so.
 
 --check tests for each LABEL, or for each label with a LABEL.done in
 WORK/battery/rebuild where none is given, whether every record the report's
@@ -374,10 +381,18 @@ def builds(outdir, a, b):
     return ['builds'] + ['  ' + x for x in bstats.compare(ta, tb, a, b)]
 
 
+def unequal(a, b):
+    """What two labels of different lengths are told, in the refusal and in --unequal's report."""
+    return (f'labels of different lengths, {a} {len(a)} and {b} {len(b)}: the paths differ in length'
+            ' too, which moves counts without a change of code')
+
+
 def report(work, a, b, path, outdir=None, pin=NOISE):
     outdir = outdir or os.path.join(work, 'battery')
     lines = [f'{b} against {a}, work directory {work}', '']
     noise = load_noise(pin)
+    if len(a) != len(b):
+        lines[1:1] = [unequal(a, b)]
     if not noise:
         lines[1:1] = [f'no noise table {pin}: no row marked within noise']
     for sec in (lambda: nofib(work, a, b, outdir, noise), lambda: packages(work, a, b),
@@ -506,6 +521,15 @@ def self_test():
             pkgcmp.write_csv(f'{w}/vpapi/cres/{run}/p-1.csv',
                              [('All.s', 100, 1010), ('All.q', 50 + BLOCK, 750)])
         pkgcmp.write_csv(f'{w}/vpapi/res-cT-o1-Q-1.csv', [('All.v', 101, 2000)])
+        # Labels of different lengths: refused with nothing written, and marked
+        # in the report that --unequal asks for.
+        for opts, want_rc in (([], 2), (['--unequal'], 0)):
+            out = f'{w}/len{want_rc}.txt'
+            with contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()):
+                rc = main(['--work', w] + opts + ['A', 'BB', out])
+            said = open(out).read().split('\n')[1] if os.path.exists(out) else err.getvalue()
+            if rc != want_rc or os.path.exists(out) != (rc == 0) or 'labels of different lengths, A 1 and BB 2' not in said:
+                bad.append(f'labels A and BB with {opts}: exit {rc}, {said[:80]!r}')
         n9 = len(want)
         # The noise: program instructions, the sample's c and the groups'
         # summed:c within theirs, object size and the sample's d past theirs,
@@ -645,8 +669,14 @@ def main(argv):
         lines, rc = check(work, argv[1:])
         print('\n'.join(lines))
         return rc
+    anyway = argv[:1] == ['--unequal']
+    argv = argv[anyway:]
     if len(argv) != 3:
         print(__doc__.split('\n\n')[1], file=sys.stderr)
+        return 2
+    if len(argv[0]) != len(argv[1]) and not anyway:
+        print(f'{unequal(*argv[:2])}; nothing written (--unequal writes the report all the same)',
+              file=sys.stderr)
         return 2
     with contextlib.redirect_stderr(io.StringIO()):
         print(report(work, *argv))

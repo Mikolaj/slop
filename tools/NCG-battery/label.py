@@ -22,6 +22,8 @@ steps, in this order, the ones --steps names (build, battery, report) or all:
            WORK/battery-inputs/a2t.lock by default; then bstats.py pkgs's
            table of the packages' builds, WORK/battery/pkgb-LABEL.tsv
   report   runreport.py BASE LABEL for each BASE, LOGS/report-BASE-LABEL.txt
+           (a BASE and LABEL of one length: runreport.py refuses others, and
+           the step fails)
 
 Each runs from the work directory, battery.py's (--work, dist-ghcho by default),
 and LOGS is --logs or WORK/battery/label. LOGS/chain.log gets, before each

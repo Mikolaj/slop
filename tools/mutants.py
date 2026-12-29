@@ -3570,6 +3570,11 @@ MUTANTS = [
      "lambda: a2t(outdir, a, b, 'groups', noise),\n", '\n', ST),
     ("NCG-battery runreport groups read from the sample's counts", 'NCG-battery/runreport.py',
      "    pre = f'a2t-{variant}-' if variant else 'a2t-'\n", "    pre = 'a2t-'\n", ST),
+    # Labels of different lengths refused (NCG-battery-25).
+    ('NCG-battery runreport unequal labels compared', 'NCG-battery/runreport.py',
+     '    if len(argv[0]) != len(argv[1]) and not anyway:\n', '    if False:\n', ST),
+    ('NCG-battery runreport unequal labels unmarked', 'NCG-battery/runreport.py',
+     '    if len(a) != len(b):\n', '    if False:\n', ST),
     # A nofib or A2T row within its recorded noise tagged (Mikolaj's ruling
     # 571, part 2).
     ('NCG-battery runreport noise unmarked', 'NCG-battery/runreport.py',
