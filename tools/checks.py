@@ -87,6 +87,7 @@ STEPS = [
     ('pragma-calls self-test', ['python3', '{root}/pragma-calls.py', '--self-test']),
     ('pragma-census self-test', ['python3', '{root}/pragma-census.py', '--self-test']),
     ('pragma-map self-test', ['python3', '{root}/pragma-map.py', '--self-test']),
+    ('prose-pass self-test', ['python3', '{root}/prose-pass.py', '--self-test']),
     ('rewrite-check self-test', ['python3', '{root}/rewrite-check.py', '--self-test']),
     ('rewrite-fold self-test', ['python3', '{root}/rewrite-fold.py', '--self-test']),
     ('row-core self-test', ['python3', '{root}/row-core.py', '--self-test']),

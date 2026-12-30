@@ -187,3 +187,6 @@ X86_64.hs
 c.c
 ext1.c
 x86.h
+# The batch of a prose pass, which docs/prose-pass.md describes: DIR stands
+# for the directory that tools/prose-pass.py makes.
+DIR/*
